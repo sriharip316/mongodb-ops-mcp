@@ -41,8 +41,7 @@ func MapError(err error) *envelope.Error {
 	if err == nil {
 		return nil
 	}
-	var typed *envelope.Error
-	if errors.As(err, &typed) {
+	if typed, ok := errors.AsType[*envelope.Error](err); ok {
 		return typed
 	}
 
@@ -58,8 +57,7 @@ func MapError(err error) *envelope.Error {
 	if hasCode(err, codeUnauthorized) {
 		return envelope.Wrap(err, envelope.AuthForbidden, "service account lacks the privilege for this command")
 	}
-	var sel topology.ServerSelectionError
-	if errors.As(err, &sel) {
+	if _, ok := errors.AsType[topology.ServerSelectionError](err); ok {
 		return envelope.Wrap(err, envelope.ConnectionTimeout,
 			"target MongoDB unreachable within %d ms", ServerSelectionTimeout.Milliseconds())
 	}

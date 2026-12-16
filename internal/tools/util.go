@@ -29,8 +29,7 @@ func list(items []any) []any {
 
 // serverCode reports the MongoDB error code behind err, or 0.
 func serverCode(err error) int32 {
-	var ce mongo.CommandError
-	if errors.As(err, &ce) {
+	if ce, ok := errors.AsType[mongo.CommandError](err); ok {
 		return ce.Code
 	}
 	return 0

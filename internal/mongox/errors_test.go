@@ -80,8 +80,7 @@ func TestMapErrorFollowsTheSpecTable(t *testing.T) {
 // They must still be reachable with errors.As through the wrapped error.
 func TestMapErrorKeepsTheDriverErrorReachable(t *testing.T) {
 	got := MapError(topology.ServerSelectionError{Wrapped: context.DeadlineExceeded})
-	var sel topology.ServerSelectionError
-	if !errors.As(got, &sel) {
+	if _, ok := errors.AsType[topology.ServerSelectionError](got); !ok {
 		t.Error("the topology error is no longer reachable with errors.As")
 	}
 	if !errors.Is(got, context.DeadlineExceeded) {

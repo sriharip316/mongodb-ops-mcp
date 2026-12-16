@@ -89,8 +89,7 @@ func As(err error) *Error {
 	if err == nil {
 		return nil
 	}
-	var e *Error
-	if errors.As(err, &e) {
+	if e, ok := errors.AsType[*Error](err); ok {
 		if e == nil {
 			// A nil *Error handed over as an error: a fault in the server,
 			// and never an empty success.

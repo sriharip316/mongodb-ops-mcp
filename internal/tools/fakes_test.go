@@ -235,8 +235,7 @@ func (r *fakeRunner) Cursor(_ context.Context, db string, cmd bson.D, rp *readpr
 // asTyped hands an error on the way the real runner does: a typed error
 // passes through, a driver error is mapped.
 func asTyped(err error) error {
-	var typed *envelope.Error
-	if errors.As(err, &typed) {
+	if _, ok := errors.AsType[*envelope.Error](err); ok {
 		return err
 	}
 	return mongox.MapError(err)
