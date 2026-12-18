@@ -169,10 +169,13 @@ func addGetCollectionChunkDistribution(s *mcp.Server, d *Deps) error {
 }
 
 func chunkChecks(in *chunkDistInput, _ json.RawMessage) callSpec {
-	return callSpec{check: func() error {
-		_, _, err := guard.SplitNamespace(in.Namespace)
-		return err
-	}}
+	return callSpec{
+		check: func() error {
+			_, _, err := guard.SplitNamespace(in.Namespace)
+			return err
+		},
+		prepare: readPrimary(in.TargetPrimary),
+	}
 }
 
 // shardedCollection is a config.collections entry. Only the namespace and

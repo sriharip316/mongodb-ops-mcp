@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 
 	"github.com/sriharip316/mongodb-ops-mcp/internal/bsonjson"
 	"github.com/sriharip316/mongodb-ops-mcp/internal/cmdb"
@@ -334,6 +335,34 @@ func TestChunkDistributionTool(t *testing.T) {
 			"namespace": "orders.events", "include_chunk_ranges": true, "max_ranges": 7,
 		}))
 	})
+
+	// The reads go to a secondary unless target_primary asks for the config
+	// server primary, as the other deployment-scoped tools do (SPEC.md §2.2).
+	for _, tt := range []struct {
+		name   string
+		flag   bool
+		wantRP readpref.Mode
+	}{
+		{"a secondary by default", false, readpref.SecondaryPreferredMode},
+		{"the config server primary with target_primary", true, readpref.PrimaryMode},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			sharded(h)
+			h.runner.script = []reply{chunkFind(true), chunkCounts(false), chunkTags()}
+			h.expectOK(ToolGetCollectionChunkDist, args(map[string]any{
+				"namespace": "orders.events", "target_primary": tt.flag,
+			}))
+			if len(h.runner.rps) != 4 {
+				t.Fatalf("commands run = %d, want hello and the three reads of config", len(h.runner.rps))
+			}
+			for i, rp := range h.runner.rps {
+				if rp.Mode() != tt.wantRP {
+					t.Errorf("command %d ran with read preference %v, want %v", i, rp.Mode(), tt.wantRP)
+				}
+			}
+		})
+	}
 
 	t.Run("a mongod cannot serve it", func(t *testing.T) {
 		h := newHarness(t)
