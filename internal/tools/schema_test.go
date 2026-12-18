@@ -175,6 +175,28 @@ func TestLimitsFollowTheConfiguration(t *testing.T) {
 	}
 }
 
+// TestPatternBoundsAreAdvertised: the cap on a caller-supplied regular
+// expression is part of the schema an agent reads, so a too-long pattern is
+// refused before a tool runs.
+func TestPatternBoundsAreAdvertised(t *testing.T) {
+	tools, schemas := listedTools(t)
+	want := map[string]string{
+		ToolGetServerLogs:   "filter_pattern",
+		ToolListDatabases:   "name_pattern",
+		ToolListCollections: "name_pattern",
+	}
+	for i, tool := range tools {
+		field, ok := want[tool.Name]
+		if !ok {
+			continue
+		}
+		prop := schemas[i]["properties"].(map[string]any)[field].(map[string]any)
+		if prop["maxLength"] != float64(maxPatternLen) {
+			t.Errorf("%s.%s maxLength = %v, want %d", tool.Name, field, prop["maxLength"], maxPatternLen)
+		}
+	}
+}
+
 // TestEnvelopeIsTheOutputSchema: the SDK validates what a handler returns
 // against the output schema, so it can hold nothing but the envelope.
 func TestEnvelopeIsTheOutputSchema(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.mongodb.org/mongo-driver/v2/bson"
 
@@ -23,11 +24,15 @@ type listingFilters struct {
 }
 
 // compilePattern compiles NamePattern. It runs before anything is resolved,
-// so a pattern RE2 rejects costs no MongoDB call.
+// so a pattern RE2 rejects, or one longer than the cap, costs no MongoDB
+// call.
 func (f *listingFilters) compilePattern() error {
 	f.pattern = nil
 	if f.NamePattern == "" {
 		return nil
+	}
+	if err := boundPattern("name_pattern", f.NamePattern); err != nil {
+		return err
 	}
 	re, err := regexp.Compile(f.NamePattern)
 	if err != nil {
@@ -36,6 +41,11 @@ func (f *listingFilters) compilePattern() error {
 	}
 	f.pattern = re
 	return nil
+}
+
+// constrainListing bounds the pattern the two listings share.
+func constrainListing(s *jsonschema.Schema) {
+	setMaxLen(s, "name_pattern", maxPatternLen)
 }
 
 // --- list_databases ---
@@ -50,6 +60,7 @@ func addListDatabases(s *mcp.Server, d *Deps) error {
 		name:        ToolListDatabases,
 		title:       "List databases",
 		description: "Lists the databases of the deployment that server_name belongs to (routed through mongos for a sharded cluster, otherwise the replica set), sorted by name, each with sizeOnDisk in bytes and empty, plus totalSize; through mongos an entry also carries its size per shard under shards, and local is not listed. name_pattern keeps only the names that match. Only the databases that hold data are named: one with no collection is not listed. Read-only.",
+		constrain:   constrainListing,
 	}, listDatabasesChecks, listDatabases)
 }
 
@@ -110,6 +121,7 @@ func addListCollections(s *mcp.Server, d *Deps) error {
 		name:        ToolListCollections,
 		title:       "List collections",
 		description: "Lists the collections and views of one database of the deployment that server_name belongs to, sorted by name, each with its type (collection, view or timeseries). Internal system.* collections are left out unless include_system is true, and system_collections counts the ones MongoDB returned. name_pattern keeps only the names that match. The list holds what the account's role may see: clusterMonitor lists every collection of every database, except that MongoDB shows it a system.* collection only on 8.0, the buckets of a time-series collection. A database that holds no data returns exists=false, never an empty list. Read-only.",
+		constrain:   constrainListing,
 	}, listCollectionsChecks, listCollections)
 }
 

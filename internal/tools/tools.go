@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -219,6 +220,25 @@ func add[In named](s *mcp.Server, d *Deps, t toolSpec, checks checksOf[In], step
 
 // ms converts milliseconds to a duration.
 func ms(n int) time.Duration { return time.Duration(n) * time.Millisecond }
+
+// maxPatternLen bounds the caller-supplied regular expressions of
+// filter_pattern and name_pattern, in characters. RE2 matches in linear
+// time, but compiling one is not free: the cost of a pattern grows with its
+// length, and nothing else caps how long a pattern may be. A filter over a
+// log message or a database name is far shorter than this.
+const maxPatternLen = 512
+
+// boundPattern refuses a pattern longer than the cap. The input schema
+// advertises the same maximum, so the SDK rejects a long pattern before a
+// handler runs; the check keeps the bound for a pattern that reaches a tool
+// another way.
+func boundPattern(field, pattern string) error {
+	if utf8.RuneCountInString(pattern) <= maxPatternLen {
+		return nil
+	}
+	return envelope.Err(envelope.InvalidArgument,
+		"%s is longer than %d characters", field, maxPatternLen)
+}
 
 // constrainCommon bounds the fields every tool shares.
 func constrainCommon(s *jsonschema.Schema) {

@@ -258,3 +258,33 @@ func TestListCollectionsTool(t *testing.T) {
 		}
 	})
 }
+
+// TestNamePatternBound: a pattern longer than the cap costs neither listing
+// a MongoDB call. The schema advertises the cap, so the SDK refuses it
+// before the handler runs; compilePattern refuses it too, for a pattern that
+// reaches a tool another way.
+func TestNamePatternBound(t *testing.T) {
+	long := strings.Repeat("a", maxPatternLen+1)
+	for _, tool := range []string{ToolListDatabases, ToolListCollections} {
+		t.Run(tool, func(t *testing.T) {
+			h := newHarness(t)
+			in := args(map[string]any{"name_pattern": long})
+			if tool == ToolListCollections {
+				in["db_name"] = "orders"
+			}
+			h.expectCode(tool, in, envelope.InvalidArgument)
+			if h.runner.sent != 0 {
+				t.Errorf("commands sent = %d, want none", h.runner.sent)
+			}
+
+			var f listingFilters
+			f.NamePattern = long
+			if err := f.compilePattern(); !envelope.IsCode(err, envelope.InvalidArgument) {
+				t.Errorf("compilePattern = %v, want INVALID_ARGUMENT", err)
+			}
+			if f.pattern != nil {
+				t.Error("a refused pattern must not be compiled")
+			}
+		})
+	}
+}

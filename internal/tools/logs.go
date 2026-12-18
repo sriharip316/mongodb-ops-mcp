@@ -50,16 +50,20 @@ func addGetServerLogs(s *mcp.Server, d *Deps) error {
 			setEnum(s, "log_name", logGlobal, logStartupWarnings)
 			setInt(s, "tail_lines", 1, int64(d.MaxLogTailLines))
 			setEnum(s, "min_severity", "F", "E", "W", "I")
+			setMaxLen(s, "filter_pattern", maxPatternLen)
 		},
 	}, logChecks, serverLogs)
 }
 
 // logChecks compiles the filter before anything is resolved: a pattern RE2
-// rejects must not cost a MongoDB call.
+// rejects, or one longer than the cap, must not cost a MongoDB call.
 func logChecks(in *logsInput, _ json.RawMessage) callSpec {
 	return callSpec{check: func() error {
 		if in.FilterPattern == "" {
 			return nil
+		}
+		if err := boundPattern("filter_pattern", in.FilterPattern); err != nil {
+			return err
 		}
 		re, err := regexp.Compile(`(?i)` + in.FilterPattern)
 		if err != nil {

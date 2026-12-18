@@ -277,3 +277,44 @@ func TestServerLogsCeiling(t *testing.T) {
 	env := h.expectOK(ToolGetServerLogs, args(map[string]any{"tail_lines": 20}))
 	h.wantField(env, "returned_lines", 1)
 }
+
+// TestServerLogsPatternBound: a pattern longer than the cap costs nothing.
+// The schema advertises the cap, so the SDK refuses it before the handler
+// runs; the check refuses it too, for a pattern that reaches the tool
+// another way. One of exactly the cap still compiles.
+func TestServerLogsPatternBound(t *testing.T) {
+	h := newHarness(t)
+	long := strings.Repeat("a", maxPatternLen+1)
+	h.expectCode(ToolGetServerLogs, args(map[string]any{"filter_pattern": long}), envelope.InvalidArgument)
+	if h.runner.sent != 0 {
+		t.Errorf("commands sent = %d, want none", h.runner.sent)
+	}
+
+	in := &logsInput{FilterPattern: long}
+	if err := logChecks(in, nil).check(); !envelope.IsCode(err, envelope.InvalidArgument) {
+		t.Errorf("logChecks = %v, want INVALID_ARGUMENT", err)
+	}
+	if in.pattern != nil {
+		t.Error("a refused pattern must not be compiled")
+	}
+
+	h.runner.script = []reply{{name: "getLog", db: "admin", doc: bson.D{
+		{Key: "log", Value: bson.A{logLine(1, "W", "X", "warned", nil)}},
+	}}}
+	env := h.expectOK(ToolGetServerLogs, args(map[string]any{"filter_pattern": strings.Repeat("a", maxPatternLen)}))
+	h.wantField(env, "matched_lines", 0)
+}
+
+// TestServerLogsPatternIsCaseInsensitiveThroughout: the (?i) prefix covers
+// the whole pattern, alternatives included, so no alternative is left
+// case-sensitive.
+func TestServerLogsPatternIsCaseInsensitiveThroughout(t *testing.T) {
+	h := newHarness(t)
+	h.runner.script = []reply{{name: "getLog", db: "admin", doc: bson.D{{Key: "log", Value: bson.A{
+		logLine(1, "W", "NETWORK", "Connection refused", nil),
+		logLine(2, "W", "STORAGE", "slow QUERY", nil),
+		logLine(3, "W", "NETWORK", "nothing to see", nil),
+	}}}}}
+	env := h.expectOK(ToolGetServerLogs, args(map[string]any{"filter_pattern": "connection|slow query"}))
+	h.wantField(env, "matched_lines", 2)
+}
