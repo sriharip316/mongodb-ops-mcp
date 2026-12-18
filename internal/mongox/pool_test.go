@@ -194,6 +194,47 @@ func TestPoolKeepGenerationDropsOlderCredentials(t *testing.T) {
 	cur.Release()
 }
 
+func TestPoolKeepGenerationSparesANewerClient(t *testing.T) {
+	p, fd := newFakePool(t, 10)
+	// A call that took its generation before a rotation can sweep the pool
+	// after a call that already swept for the new one.
+	late := acquire(t, p, Key{URI: "mongodb://a", CredentialGen: 3})
+	fresh := acquire(t, p, Key{URI: "mongodb://b", CredentialGen: 4})
+	late.Release()
+	fresh.Release()
+
+	p.KeepGeneration(3)
+
+	if fd.disconnectCount(fresh.Client()) != 0 {
+		t.Error("a client of newer credentials was dropped by a call holding an older generation")
+	}
+}
+
+func TestPoolDoesNotLendALateClientOfSupersededCredentials(t *testing.T) {
+	p, fd := newFakePool(t, 10)
+	// The sweep for the new generation ran before a call holding the old one
+	// pooled its client.
+	p.KeepGeneration(4)
+	late := acquire(t, p, Key{URI: "mongodb://a", CredentialGen: 3})
+	late.Release()
+
+	// A call on the new generation gets a client of its own, and its sweep
+	// drops the late one.
+	cur := acquire(t, p, Key{URI: "mongodb://a", CredentialGen: 4})
+	cur.Release()
+	p.KeepGeneration(4)
+
+	if cur.Client() == late.Client() {
+		t.Error("a call was lent a client built with superseded credentials")
+	}
+	if fd.disconnectCount(late.Client()) != 1 {
+		t.Error("a client of superseded credentials outlived the next sweep")
+	}
+	if fd.disconnectCount(cur.Client()) != 0 {
+		t.Error("the current client was dropped")
+	}
+}
+
 func TestPoolReturnsBuildAndConnectErrors(t *testing.T) {
 	p, _ := newFakePool(t, 10)
 	dataErr := envelope.Err(envelope.CmdbDataError, "bad uri")

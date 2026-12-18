@@ -176,11 +176,14 @@ func (p *Pool) EvictMatching(match func(Key) bool) {
 
 // KeepGeneration evicts every client whose credentials are older than the
 // current generation, so rotated passwords cannot leave a stale client behind.
+// A client of a newer generation is kept: a call that took its generation
+// before a rotation may sweep the pool after a call that already swept for
+// the new one.
 func (p *Pool) KeepGeneration(current uint64) {
 	p.mu.Lock()
 	var stale []*mongo.Client
 	for _, el := range p.allLocked() {
-		if e := el.Value.(*entry); e.key.CredentialGen != current {
+		if e := el.Value.(*entry); e.key.CredentialGen < current {
 			stale = append(stale, p.dropLocked(el))
 		}
 	}

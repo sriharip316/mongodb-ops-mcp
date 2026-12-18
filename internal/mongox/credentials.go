@@ -56,30 +56,35 @@ func (c *Credentials) For(tier string) (Credential, uint64, error) {
 			Username:      c.username,
 			AuthSource:    c.authSource,
 		}
+	} else if override, ok := c.tierPasswords[tier]; ok {
+		// A per-tier override wins over the shared password, so it does not
+		// depend on the password file being readable.
+		cred = Credential{Username: c.username, Password: override, AuthSource: c.authSource}
 	} else {
 		password, err := c.readPassword()
 		if err != nil {
 			return Credential{}, 0, err
-		}
-		// A per-tier override wins over the shared password.
-		if override, ok := c.tierPasswords[tier]; ok {
-			password = override
 		}
 		cred = Credential{Username: c.username, Password: password, AuthSource: c.authSource}
 	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if last, ok := c.known[tier]; ok && last.cred == cred {
+	last, known := c.known[tier]
+	if known && last.cred == cred {
 		return cred, last.gen, nil
 	}
-	if len(c.known) > 0 {
+	if known {
 		// Something changed. One counter serves every tier, and every other
 		// tier is forgotten so it is re-checked against the new generation
 		// the next time it is used.
 		c.generation++
 		c.known = nil
 	}
+	// A tier seen for the first time, or forgotten by a change, joins the
+	// current generation with the credential just read. Only a change moves
+	// the generation: a tier's first use must not drop the other tiers'
+	// clients.
 	c.remember(tier, cred)
 	return cred, c.generation, nil
 }
