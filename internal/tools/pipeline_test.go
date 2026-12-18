@@ -365,6 +365,54 @@ func TestMetaDescribesTheCall(t *testing.T) {
 	}
 }
 
+// TestMetaMeasuresTheCall: duration_ms is how long the call took, on a
+// success and on a failure alike (SPEC.md §6.1). The fake CMDB and node
+// take pause for every answer they give a call, so the least the call can
+// have taken is known.
+func TestMetaMeasuresTheCall(t *testing.T) {
+	const pause = 40 * time.Millisecond
+	tests := []struct {
+		name    string
+		arrange func(h *harness)
+		// code is the failure expected, or empty for a success.
+		code envelope.Code
+		// answers is how many of the call's lookups and commands are
+		// answered before the call ends.
+		answers int
+	}{
+		{"success", func(h *harness) {
+			h.runner.script = []reply{{name: "serverStatus", doc: bson.D{{Key: "host", Value: "x"}}}}
+		}, "", 2},
+		{"command refused", func(h *harness) {
+			h.runner.script = []reply{{name: "serverStatus", err: envelope.Err(envelope.AuthForbidden, "lacks the privilege")}}
+		}, envelope.AuthForbidden, 2},
+		{"node unreachable", func(h *harness) {
+			h.runner.helloErr = envelope.Err(envelope.ConnectionTimeout, "unreachable")
+		}, envelope.ConnectionTimeout, 1},
+		{"CMDB unavailable", func(h *harness) {
+			h.resolver.err = envelope.Err(envelope.CmdbUnavailable, "no cached record")
+			h.resolver.pause = pause
+		}, envelope.CmdbUnavailable, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			tt.arrange(h)
+			h.runner.pause = pause
+
+			var env envelope.Envelope
+			if tt.code == "" {
+				env = h.expectOK(ToolGetServerStatus, args(nil))
+			} else {
+				env = h.expectCode(ToolGetServerStatus, args(nil), tt.code)
+			}
+			if least := time.Duration(tt.answers) * pause; env.Meta.DurationMS < least.Milliseconds() {
+				t.Errorf("duration_ms = %d, want at least %d", env.Meta.DurationMS, least.Milliseconds())
+			}
+		})
+	}
+}
+
 func parseRFC3339(s string) (time.Time, error) { return time.Parse(time.RFC3339, s) }
 
 // TestDeploymentRoutes covers where a deployment-scoped tool connects for

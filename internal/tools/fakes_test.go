@@ -34,10 +34,13 @@ type fakeResolver struct {
 	rec   *cmdb.Record
 	err   error
 	names []string
+	// pause is how long the CMDB takes to answer.
+	pause time.Duration
 }
 
 func (f *fakeResolver) Resolve(_ context.Context, name string) (*cmdb.Record, error) {
 	f.names = append(f.names, name)
+	time.Sleep(f.pause)
 	return f.rec, f.err
 }
 
@@ -140,10 +143,13 @@ type fakeRunner struct {
 	sent     int
 	rps      []*readpref.ReadPref
 	limits   []int
-	t        *testing.T
+	// pause is how long the node takes to answer, hello included.
+	pause time.Duration
+	t     *testing.T
 }
 
 func (r *fakeRunner) next(cmd bson.D, db string) (reply, bool) {
+	time.Sleep(r.pause)
 	if len(r.script) == 0 {
 		r.t.Errorf("db.%s: no reply scripted", firstKey(cmd))
 		return reply{}, false
@@ -172,6 +178,7 @@ func (r *fakeRunner) next(cmd bson.D, db string) (reply, bool) {
 
 func (r *fakeRunner) Hello(ctx context.Context, rp *readpref.ReadPref) (mongox.Hello, error) {
 	r.rps = append(r.rps, rp)
+	time.Sleep(r.pause)
 	if r.helloErr != nil {
 		return mongox.Hello{}, r.helloErr
 	}

@@ -68,17 +68,23 @@ type call struct {
 // connection, hello, command. Input failures and refusals happen before any
 // MongoDB connection is made.
 func (d *Deps) run(ctx context.Context, _ *mcp.CallToolRequest, serverName string, t toolSpec, cs callSpec, fn func(c *call) error) (*mcp.CallToolResult, envelope.Envelope, error) {
-	env := envelope.New(InvocationID(ctx), t.name, serverName, time.Now())
+	started := time.Now()
+	env := envelope.New(InvocationID(ctx), t.name, serverName, started)
 	c := &call{ctx: ctx, d: d, rp: readpref.Primary(), maxTimeMS: mongox.DefaultMaxTimeMS}
 
+	// Every way out records how long the call took, right before the
+	// envelope is finalized.
 	fail := func(err error) (*mcp.CallToolResult, envelope.Envelope, error) {
 		env.Meta.ResolvedRole = rolePtr(c.role)
+		env.Meta.DurationMS = time.Since(started).Milliseconds()
 		env.Fail(envelope.As(err))
 		raw, err := json.Marshal(env)
 		if err != nil {
 			// The envelope itself cannot be serialized; fall back to the
 			// smallest valid failure rather than a protocol error.
-			env = envelope.New(env.Meta.InvocationID, t.name, serverName, time.Now())
+			id, took := env.Meta.InvocationID, env.Meta.DurationMS
+			env = envelope.New(id, t.name, serverName, time.Now())
+			env.Meta.DurationMS = took
 			env.Fail(envelope.Wrap(err, envelope.InternalError, "the tool result could not be encoded"))
 			raw, _ = json.Marshal(env)
 		}
@@ -177,6 +183,7 @@ func (d *Deps) run(ctx context.Context, _ *mcp.CallToolRequest, serverName strin
 	}
 	env.OK(c.data, c.warnings)
 	envelope.Fit(env, d.MaxPayloadBytes, t.dropOrder...)
+	env.Meta.DurationMS = time.Since(started).Milliseconds()
 	return nil, *env, nil
 }
 
