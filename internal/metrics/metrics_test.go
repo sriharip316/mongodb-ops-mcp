@@ -1,7 +1,10 @@
 package metrics
 
 import (
+	"bytes"
+	"fmt"
 	"math"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -177,9 +180,64 @@ func TestConcurrentUseIsSafe(t *testing.T) {
 
 	out := scrape(t, r)
 	wantLine(t, out, `mongodb_ops_mcp_tool_calls_total{error_code="",tool_name="tool"} 800`)
+	// Half the goroutines resolved from the cache and half from MariaDB,
+	// and every lookup counted in exactly one outcome.
+	wantLine(t, out, `mongodb_ops_mcp_cmdb_cache_lookups_total{result="hit"} 800`)
+	wantLine(t, out, `mongodb_ops_mcp_cmdb_cache_lookups_total{result="miss"} 800`)
 	if strings.Contains(out, "inflight_operations{") {
 		t.Error("in-flight calls leaked")
 	}
+}
+
+// stalledScraper stands in for a client that stops reading the page and
+// keeps its connection open. blocked is set when a tool call cannot record
+// its metric while the page is being written to it.
+type stalledScraper struct {
+	reg     *Registry
+	header  http.Header
+	body    bytes.Buffer
+	blocked bool
+}
+
+func (w *stalledScraper) Header() http.Header { return w.header }
+func (w *stalledScraper) WriteHeader(int)     {}
+
+func (w *stalledScraper) Write(p []byte) (int, error) {
+	if !w.blocked {
+		done := make(chan struct{})
+		go func() { w.reg.ObserveCall("meanwhile", "", 0, 0); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			w.blocked = true
+		}
+	}
+	w.body.Write(p)
+	return len(p), nil
+}
+
+// TestScrapeHoldsNoLockWhileWriting: a tool call records its metric and its
+// in-flight slot under the registry's lock, so the lock must be released
+// before the page is written to a client whose socket may accept nothing
+// for as long as it stays open.
+func TestScrapeHoldsNoLockWhileWriting(t *testing.T) {
+	r := New("dev", time.Now())
+	// Enough series for the page to reach the client in more than one write.
+	for i := range 10 {
+		r.ObserveCall(fmt.Sprintf("tool%d", i), "", time.Second, 10)
+	}
+	rec := &stalledScraper{reg: r, header: http.Header{}}
+	r.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
+
+	if rec.blocked {
+		t.Error("a tool call could not record its metric while a scrape was being written")
+	}
+	if got := rec.header.Get("Content-Type"); !strings.HasPrefix(got, "text/plain") {
+		t.Errorf("Content-Type = %q, want text/plain", got)
+	}
+	// The page still reaches the client whole.
+	wantLine(t, rec.body.String(), `mongodb_ops_mcp_tool_calls_total{error_code="",tool_name="tool9"} 1`)
+	wantLine(t, rec.body.String(), `mongodb_ops_mcp_tool_response_bytes_count{error_code="",tool_name="tool9"} 1`)
 }
 
 func TestHistogramIgnoresNonFiniteValues(t *testing.T) {

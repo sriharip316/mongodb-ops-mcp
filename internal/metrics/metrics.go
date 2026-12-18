@@ -5,7 +5,7 @@
 package metrics
 
 import (
-	"bufio"
+	"bytes"
 	"fmt"
 	"io"
 	"maps"
@@ -35,9 +35,9 @@ type Registry struct {
 
 	poolSize atomic.Int64
 
-	cmdbLookups atomic.Uint64 // every resolution, hit or not
-	cmdbHits    atomic.Uint64 // served from the cache within the TTL
-	cmdbStale   atomic.Uint64 // served stale while a refresh was due
+	cmdbHits   atomic.Uint64 // served from the cache within the TTL
+	cmdbStale  atomic.Uint64 // served stale while a refresh was due
+	cmdbMisses atomic.Uint64 // nothing was cached, so MariaDB was asked
 
 	auditWritten atomic.Uint64
 	auditDropped atomic.Uint64
@@ -94,14 +94,18 @@ func (r *Registry) ObserveCall(tool, code string, d time.Duration, size int) {
 
 // ObserveCMDBLookup records one server resolution: a hit is served from the
 // cache within the TTL, a stale one from an expired entry while a refresh
-// was due.
+// was due, and anything else is a miss. One lookup counts in exactly one of
+// the three. A miss is its own counter rather than the difference between
+// the other two and a total: counters read while a lookup is half-recorded
+// would subtract past zero and wrap.
 func (r *Registry) ObserveCMDBLookup(hit, stale bool) {
-	r.cmdbLookups.Add(1)
-	if hit {
+	switch {
+	case hit:
 		r.cmdbHits.Add(1)
-	}
-	if stale {
+	case stale:
 		r.cmdbStale.Add(1)
+	default:
+		r.cmdbMisses.Add(1)
 	}
 }
 
@@ -158,12 +162,18 @@ func (r *Registry) ObserveAudit(written, dropped, failed bool) {
 func (r *Registry) AddAuditDepth(delta int) { r.auditDepth.Add(int64(delta)) }
 
 // Handler serves every metric in the Prometheus text format.
+//
+// The page is rendered in full before any of it reaches the client.
+// Rendering takes r.mu, and a scraper that reads slowly, or stops reading
+// and keeps its connection open, would otherwise hold the lock for as long
+// as the write blocks. Every tool call goes through the same lock to record
+// its metric and its in-flight slot.
 func (r *Registry) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		b := bufio.NewWriter(w)
+		var page bytes.Buffer
+		r.writeTo(&page)
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-		r.writeTo(b)
-		_ = b.Flush()
+		_, _ = w.Write(page.Bytes())
 	})
 }
 
@@ -193,12 +203,10 @@ func (r *Registry) writeTo(w io.Writer) {
 	}{
 		{"hit", r.cmdbHits.Load()},
 		{"stale", r.cmdbStale.Load()},
+		{"miss", r.cmdbMisses.Load()},
 	} {
 		fmt.Fprintf(w, "%scmdb_cache_lookups_total%s %d\n", prefix, labels("result", o.result), o.n)
 	}
-	// A miss is whatever was neither a hit nor stale.
-	fmt.Fprintf(w, "%scmdb_cache_lookups_total%s %d\n", prefix, labels("result", "miss"),
-		r.cmdbLookups.Load()-r.cmdbHits.Load()-r.cmdbStale.Load())
 
 	writeHelp(w, "client_pool_size", "gauge", "MongoDB clients currently cached.")
 	fmt.Fprintf(w, "%sclient_pool_size %d\n", prefix, r.poolSize.Load())
