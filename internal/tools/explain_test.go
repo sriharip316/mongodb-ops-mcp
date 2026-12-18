@@ -569,6 +569,66 @@ func TestExplainToolCommands(t *testing.T) {
 	})
 }
 
+// TestExplainDepthLimitsMeet: the ordered decoder admits an argument nested
+// 100 levels and the JavaScript guard starts walking one level down, at the
+// filter or the pipeline. So the guard reads every document that reaches it
+// to the end, and what lies past its own limit is refused by the decoder
+// before a connection is opened. A call must never fall between the two.
+func TestExplainDepthLimitsMeet(t *testing.T) {
+	find := func(filter string) string {
+		return `{"server_name":"mongo-a","db_name":"orders","collection_name":"events",
+			"operation_type":"find","filter":` + filter + `}`
+	}
+	// wrapped puts a $where under n documents; the filter is the first level
+	// under the arguments, so 98 put it on the decoder's last admitted level.
+	wrapped := func(n int) string {
+		return strings.Repeat(`{"x":`, n) + `{"$where":"sleep(1000)"}` + strings.Repeat(`}`, n)
+	}
+	deep := strings.Repeat(`{"x":`, 110) + `1` + strings.Repeat(`}`, 110)
+	tests := []struct {
+		name, raw string
+		want      envelope.Code
+		wantIn    string
+	}{
+		{
+			"the deepest filter the decoder admits reaches the guard",
+			find(wrapped(98)),
+			envelope.GuardrailBlocked, "$where",
+		},
+		{
+			"a $where one level deeper is refused by the decoder",
+			find(wrapped(99)),
+			envelope.InvalidArgument, "nested too deeply",
+		},
+		{
+			"a deep branch before a $where is refused by the decoder",
+			find(`{"a":` + deep + `,"$where":"sleep(1000)"}`),
+			envelope.InvalidArgument, "nested too deeply",
+		},
+		{
+			"a deep branch before a $where stage is refused by the decoder",
+			`{"server_name":"mongo-a","db_name":"orders","collection_name":"events","operation_type":"aggregate",
+				"pipeline":[{"$match":{"a":` + deep + `}},{"$match":{"$where":"sleep(1000)"}}]}`,
+			envelope.InvalidArgument, "nested too deeply",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			env := h.callJSON(ToolExplainQuery, tc.raw)
+			if env.Error == nil {
+				t.Fatalf("got %s with data %v, want %s", env.Status, env.Data, tc.want)
+			}
+			if env.Error.Code != tc.want || !strings.Contains(env.Error.Message, tc.wantIn) {
+				t.Errorf("error = %s (%s), want %s mentioning %q", env.Error.Code, env.Error.Message, tc.want, tc.wantIn)
+			}
+			if h.pool.Len() != 0 {
+				t.Errorf("a refused call must not open a MongoDB client; opened %d", h.pool.Len())
+			}
+		})
+	}
+}
+
 // TestExplainVersionNamesTheEnginesThatRan: a reply from mongos carries no
 // explainVersion of its own; the engines are the shards'. A find keeps its
 // shards under the merge stage, an aggregate in a document by shard name.

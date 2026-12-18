@@ -79,13 +79,16 @@ func elements(v any) ([]any, bool) {
 // expression of a pipeline stage.
 func RejectJavaScript(v any) error {
 	var found string
-	walk(v, 0, func(key string, _ any) bool {
+	_, err := walk(v, 0, func(key string, _ any) bool {
 		if jsOperators[key] {
 			found = key
 			return true // stop
 		}
 		return false
 	})
+	if err != nil {
+		return err
+	}
 	if found == "" {
 		return nil
 	}
@@ -173,25 +176,30 @@ func nestedPipelines(name string, body any) []any {
 }
 
 // walk visits every key of every document in v, in documents and in arrays.
-// fn returns true to stop.
-func walk(v any, depth int, fn func(key string, value any) bool) bool {
+// fn returns true to stop. A value nested deeper than maxDepth is an error:
+// a branch the walk cannot enter is one it has not checked, so the walk
+// refuses it instead of ending as if the search were complete.
+func walk(v any, depth int, fn func(key string, value any) bool) (stop bool, err error) {
 	if depth > maxDepth {
-		return true
+		return false, envelope.Err(envelope.InvalidArgument, "document is nested deeper than %d levels", maxDepth)
 	}
 	if entries, ok := fields(v); ok {
 		for _, f := range entries {
-			if fn(f.key, f.value) || walk(f.value, depth+1, fn) {
-				return true
+			if fn(f.key, f.value) {
+				return true, nil
+			}
+			if stop, err := walk(f.value, depth+1, fn); stop || err != nil {
+				return stop, err
 			}
 		}
-		return false
+		return false, nil
 	}
 	if items, ok := elements(v); ok {
 		for _, item := range items {
-			if walk(item, depth+1, fn) {
-				return true
+			if stop, err := walk(item, depth+1, fn); stop || err != nil {
+				return stop, err
 			}
 		}
 	}
-	return false
+	return false, nil
 }

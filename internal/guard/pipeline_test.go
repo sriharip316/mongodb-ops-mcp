@@ -6,6 +6,7 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
+	"github.com/sriharip316/mongodb-ops-mcp/internal/bsonjson"
 	"github.com/sriharip316/mongodb-ops-mcp/internal/envelope"
 )
 
@@ -193,5 +194,81 @@ func TestRejectJavaScriptWorksOnPlainAndOrderedValues(t *testing.T) {
 		if err := RejectJavaScript(v); err != nil {
 			t.Errorf("clean case %d: unexpected error %v", i, err)
 		}
+	}
+}
+
+// nested wraps leaf in n documents of one key, so the leaf sits n levels
+// below the root.
+func nested(n int, leaf any) any {
+	v := leaf
+	for range n {
+		v = bson.D{{Key: "x", Value: v}}
+	}
+	return v
+}
+
+// TestJavaScriptGuardFailsClosedPastTheDepthLimit: a branch beyond maxDepth
+// cannot be inspected, so the walk refuses the document. It used to end there
+// as if the search were complete, and an operator past the limit, or behind
+// the deep branch, went through.
+func TestJavaScriptGuardFailsClosedPastTheDepthLimit(t *testing.T) {
+	deep := nested(maxDepth+2, 1)
+	tests := []struct {
+		name   string
+		v      any
+		want   envelope.Code
+		wantIn string
+	}{
+		{
+			"an operator at the last level the guard reads",
+			nested(maxDepth, bson.D{{Key: "$where", Value: "1"}}),
+			envelope.GuardrailBlocked, "$where",
+		},
+		{
+			"an operator past the limit",
+			nested(maxDepth+1, bson.D{{Key: "$where", Value: "1"}}),
+			envelope.InvalidArgument, "deeper than 100 levels",
+		},
+		{
+			"a deep branch before the operator",
+			bson.D{{Key: "a", Value: deep}, {Key: "$where", Value: "1"}},
+			envelope.InvalidArgument, "deeper than 100 levels",
+		},
+		{
+			"a deep array before the operator",
+			bson.A{bson.A{bson.A{deep}}, bson.D{{Key: "$accumulator", Value: "1"}}},
+			envelope.InvalidArgument, "deeper than 100 levels",
+		},
+		{
+			"the operator before a deep branch",
+			bson.D{{Key: "$where", Value: "1"}, {Key: "a", Value: deep}},
+			envelope.GuardrailBlocked, "$where",
+		},
+	}
+	for _, tc := range tests {
+		err := RejectJavaScript(tc.v)
+		if !envelope.IsCode(err, tc.want) || !strings.Contains(err.Error(), tc.wantIn) {
+			t.Errorf("%s: err = %v, want %s mentioning %q", tc.name, err, tc.want, tc.wantIn)
+		}
+	}
+
+	// A map has no fixed order, so either verdict is right; passing is not.
+	m := map[string]any{"a": deep, "$where": "1"}
+	if err := RejectJavaScript(m); !envelope.IsCode(err, envelope.InvalidArgument) && !envelope.IsCode(err, envelope.GuardrailBlocked) {
+		t.Errorf("map with a deep branch and $where: err = %v, want a refusal", err)
+	}
+
+	// The pipeline form, through the entry point explain_query uses.
+	p := bson.A{
+		bson.D{{Key: "$match", Value: nested(maxDepth+2, 1)}},
+		bson.D{{Key: "$match", Value: bson.D{{Key: "$where", Value: "1"}}}},
+	}
+	size, err := bsonjson.Size(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = CheckPipeline(p, 50, size, 16384)
+	if !envelope.IsCode(err, envelope.InvalidArgument) || !strings.Contains(err.Error(), "deeper than 100 levels") {
+		t.Errorf("CheckPipeline: err = %v, want INVALID_ARGUMENT for the depth limit", err)
 	}
 }
