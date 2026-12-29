@@ -7,6 +7,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.mongodb.org/mongo-driver/v2/bson"
 
+	"github.com/sriharip316/mongodb-ops-mcp/internal/audit"
 	"github.com/sriharip316/mongodb-ops-mcp/internal/bsonjson"
 )
 
@@ -90,7 +91,7 @@ func shapeReplsetStatus(doc map[string]any) map[string]any {
 		"set":     doc["set"],
 		"date":    doc["date"],
 		"myState": doc["myState"],
-		"primary": nullable(primary),
+		"primary": audit.Nullable(primary),
 		"members": out,
 	}
 	if v, ok := doc["term"]; ok {

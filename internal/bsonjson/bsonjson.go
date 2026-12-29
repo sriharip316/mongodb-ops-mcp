@@ -6,7 +6,6 @@ package bsonjson
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"math"
 	"reflect"
@@ -284,14 +283,4 @@ func Sub(m map[string]any, key string) map[string]any {
 func Arr(m map[string]any, key string) []any {
 	a, _ := m[key].([]any)
 	return a
-}
-
-// Canon renders a value as compact JSON text, used when a document is
-// embedded in an envelope as a string.
-func Canon(v any) (string, error) {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return "", fmt.Errorf("encoding %T as JSON: %w", v, err)
-	}
-	return string(b), nil
 }

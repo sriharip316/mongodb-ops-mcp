@@ -9,6 +9,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.mongodb.org/mongo-driver/v2/bson"
 
+	"github.com/sriharip316/mongodb-ops-mcp/internal/audit"
 	"github.com/sriharip316/mongodb-ops-mcp/internal/bsonjson"
 	"github.com/sriharip316/mongodb-ops-mcp/internal/envelope"
 )
@@ -209,7 +210,7 @@ func shapeLogLine(line bson.D, maxAttr int) map[string]any {
 			attr = withoutKeys(attr, "command", "originatingCommand")
 		}
 		if text, err := jsonText(attr); err == nil {
-			out["attr"] = cutRunes(text, maxAttr)
+			out["attr"] = audit.Cut(text, maxAttr)
 		}
 	}
 	return out

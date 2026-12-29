@@ -133,12 +133,12 @@ func (w *Writer) insert(rec Record) {
 	_, err := w.db.ExecContext(ctx, insertQuery,
 		rec.InvocationID,
 		float64(rec.ExecutedAt.UnixMicro())/1e6,
-		nullable(cut(rec.AlertID, MaxAlertID)),
-		cut(rec.ServerName, MaxServerName),
-		cut(rec.ToolName, MaxToolName),
+		Nullable(Cut(rec.AlertID, MaxAlertID)),
+		Cut(rec.ServerName, MaxServerName),
+		Cut(rec.ToolName, MaxToolName),
 		rec.ParamsJSON,
 		rec.Status,
-		nullable(cut(rec.ErrorCode, MaxErrorCode)),
+		Nullable(Cut(rec.ErrorCode, MaxErrorCode)),
 		rec.DurationMS,
 	)
 	if err != nil {
@@ -178,17 +178,18 @@ func (w *Writer) Close(ctx context.Context) error {
 // Dropped returns how many records were dropped because the queue was full.
 func (w *Writer) Dropped() uint64 { return w.dropped.Load() }
 
-// cut shortens a value to the column width, which MariaDB counts in
-// characters.
-func cut(s string, max int) string {
+// Cut shortens a value to max characters. The audit columns are sized in
+// characters, and so is the bound on a logged caller identity.
+func Cut(s string, max int) string {
 	if utf8.RuneCountInString(s) <= max {
 		return s
 	}
 	return string([]rune(s)[:max])
 }
 
-// nullable maps an absent value to SQL NULL.
-func nullable(s string) any {
+// Nullable maps an absent value to nil: SQL NULL in an audit row, and a
+// JSON null where an envelope reports a value that is not there.
+func Nullable(s string) any {
 	if s == "" {
 		return nil
 	}

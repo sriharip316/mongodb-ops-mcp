@@ -133,17 +133,6 @@ func (r *Registry) AddInflight(deployment string, delta int) int {
 	return int(n)
 }
 
-// Inflight reports the per-deployment in-flight count; it is used by the
-// limiter, which owns the global count.
-func (r *Registry) Inflight(deployment string) int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if c, ok := r.deployments[deployment]; ok {
-		return int(c.Load())
-	}
-	return 0
-}
-
 // ObserveAudit records one audit record that reached MariaDB, was dropped
 // from a full queue, or failed to insert.
 func (r *Registry) ObserveAudit(written, dropped, failed bool) {

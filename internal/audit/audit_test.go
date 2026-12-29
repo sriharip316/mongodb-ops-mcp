@@ -48,12 +48,12 @@ func expectInsert(mock sqlmock.Sqlmock, r Record) *sqlmock.ExpectedExec {
 	return mock.ExpectExec(regexp.QuoteMeta(insertQuery)).WithArgs(
 		r.InvocationID,
 		float64(r.ExecutedAt.UnixMicro())/1e6,
-		nullable(r.AlertID),
+		Nullable(r.AlertID),
 		r.ServerName,
 		r.ToolName,
 		r.ParamsJSON,
 		r.Status,
-		nullable(r.ErrorCode),
+		Nullable(r.ErrorCode),
 		r.DurationMS,
 	)
 }
@@ -199,19 +199,19 @@ func TestWriterValuesFitTheirColumns(t *testing.T) {
 	r := rec("id-1")
 	r.ServerName, r.ErrorCode, r.ToolName, r.AlertID = long, "E", "T", "A"
 
-	if got := cut(r.ServerName, MaxServerName); utf8Len(got) != MaxServerName || !strings.HasPrefix(long, got) {
-		t.Errorf("cut(server_name) keeps %d characters, want %d", utf8Len(got), MaxServerName)
+	if got := Cut(r.ServerName, MaxServerName); utf8Len(got) != MaxServerName || !strings.HasPrefix(long, got) {
+		t.Errorf("Cut(server_name) keeps %d characters, want %d", utf8Len(got), MaxServerName)
 	}
-	if cut("short", 10) != "short" {
+	if Cut("short", 10) != "short" {
 		t.Error("cut changed a value that already fits")
 	}
-	if nullable("") != nil || nullable("x") != "x" {
+	if Nullable("") != nil || Nullable("x") != "x" {
 		t.Error("nullable must map an absent value to NULL")
 	}
 
 	// The arguments as the writer binds them.
 	bound := r
-	bound.ServerName = cut(r.ServerName, MaxServerName)
+	bound.ServerName = Cut(r.ServerName, MaxServerName)
 	w, mock, _ := harness(t, 8)
 	expectInsert(mock, bound).WillReturnResult(sqlmock.NewResult(1, 1))
 	w.Start()

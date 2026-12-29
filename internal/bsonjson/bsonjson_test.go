@@ -203,13 +203,3 @@ func TestGettersTolerateMissingAndMistypedFields(t *testing.T) {
 		t.Error("Arr")
 	}
 }
-
-func TestCanonIsCompactJSON(t *testing.T) {
-	got, err := Canon(map[string]any{"b": 1, "a": "x"})
-	if err != nil || got != `{"a":"x","b":1}` {
-		t.Errorf("Canon = %q, %v", got, err)
-	}
-	if _, err := Canon(math.Inf(1)); err == nil {
-		t.Error("Canon accepted +Inf, which encoding/json rejects")
-	}
-}

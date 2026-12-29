@@ -1,6 +1,10 @@
 package tools
 
-import "github.com/modelcontextprotocol/go-sdk/mcp"
+import (
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/sriharip316/mongodb-ops-mcp/internal/audit"
+)
 
 type topologyInput struct{ base }
 
@@ -59,7 +63,7 @@ func resolveTopology(c *call, _ *topologyInput) error {
 	if h.SetName != "" {
 		c.data["peers"] = map[string]any{
 			"set":      h.SetName,
-			"primary":  nullable(h.Primary),
+			"primary":  audit.Nullable(h.Primary),
 			"hosts":    list(toAny(h.Hosts)),
 			"passives": list(toAny(h.Passives)),
 			"arbiters": list(toAny(h.Arbiters)),
@@ -75,13 +79,4 @@ func toAny(ss []string) []any {
 		out[i] = s
 	}
 	return out
-}
-
-// nullable keeps an empty string out of the envelope: a set without a
-// primary reports null, not "".
-func nullable(s string) any {
-	if s == "" {
-		return nil
-	}
-	return s
 }

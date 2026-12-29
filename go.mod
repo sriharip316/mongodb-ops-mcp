@@ -6,7 +6,6 @@ require (
 	github.com/DATA-DOG/go-sqlmock v1.5.2
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/google/jsonschema-go v0.4.4
-	github.com/google/uuid v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	go.mongodb.org/mongo-driver/v2 v2.11.0
 )

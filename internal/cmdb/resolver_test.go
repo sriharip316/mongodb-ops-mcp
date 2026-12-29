@@ -116,8 +116,8 @@ func TestResolverCachesWithinTheTTL(t *testing.T) {
 	if got := f.callCount(); got != 1 {
 		t.Errorf("store calls = %d, want 1: an alert storm must not reach MariaDB", got)
 	}
-	if r.Len() != 1 {
-		t.Errorf("Len = %d, want 1", r.Len())
+	if r.cache.len() != 1 {
+		t.Errorf("Len = %d, want 1", r.cache.len())
 	}
 }
 
@@ -180,7 +180,7 @@ func TestResolverDropsAServerThatDisappeared(t *testing.T) {
 	if _, err := r.Resolve(t.Context(), "mongo-a:27018"); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the record to be dropped", func() bool { return r.Len() == 0 })
+	waitFor(t, "the record to be dropped", func() bool { return r.cache.len() == 0 })
 
 	_, err := r.Resolve(t.Context(), "mongo-a:27018")
 	if !isCode(err, envelope.ServerNotFound) {
@@ -200,7 +200,7 @@ func TestResolverDropsARecordThatBecameInconsistent(t *testing.T) {
 	if _, err := r.Resolve(t.Context(), "mongo-a:27018"); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the record to be dropped", func() bool { return r.Len() == 0 })
+	waitFor(t, "the record to be dropped", func() bool { return r.cache.len() == 0 })
 
 	f.set(with(rsMember(), func(rec *Record) { rec.RSURI = "" }), nil)
 	if _, err := r.Resolve(t.Context(), "mongo-a:27018"); !isCode(err, envelope.CmdbDataError) {
@@ -227,8 +227,8 @@ func TestResolverKeepsTheStaleRecordWhileTheCMDBIsUnavailable(t *testing.T) {
 		rec, err := r.Resolve(t.Context(), "mongo-a:27018")
 		return err == nil && rec != nil && f.callCount() >= 3
 	})
-	if r.Len() != 1 {
-		t.Errorf("Len = %d, want 1: an unavailable CMDB must not empty the cache", r.Len())
+	if r.cache.len() != 1 {
+		t.Errorf("Len = %d, want 1: an unavailable CMDB must not empty the cache", r.cache.len())
 	}
 }
 
@@ -295,15 +295,15 @@ func TestResolverDoesNotCacheFailures(t *testing.T) {
 			t.Fatalf("err = %v, want CMDB_UNAVAILABLE", err)
 		}
 	}
-	if r.Len() != 0 || f.callCount() != 3 {
-		t.Errorf("Len = %d, calls = %d; an unavailable CMDB must be retried, not cached", r.Len(), f.callCount())
+	if r.cache.len() != 0 || f.callCount() != 3 {
+		t.Errorf("Len = %d, calls = %d; an unavailable CMDB must be retried, not cached", r.cache.len(), f.callCount())
 	}
 
 	f.set(with(rsMember(), func(rec *Record) { rec.NodeType = "mongod2" }), nil)
 	if _, err := r.Resolve(t.Context(), "mongo-a:27018"); !isCode(err, envelope.CmdbDataError) {
 		t.Errorf("err = %v, want CMDB_DATA_ERROR", err)
 	}
-	if r.Len() != 0 {
+	if r.cache.len() != 0 {
 		t.Error("an inconsistent record was cached")
 	}
 
@@ -311,7 +311,7 @@ func TestResolverDoesNotCacheFailures(t *testing.T) {
 	if _, err := r.Resolve(t.Context(), "mongo-a:27018"); !isCode(err, envelope.ServerNotFound) {
 		t.Errorf("err = %v, want SERVER_NOT_FOUND", err)
 	}
-	if r.Len() != 0 {
+	if r.cache.len() != 0 {
 		t.Error("a miss was cached")
 	}
 }

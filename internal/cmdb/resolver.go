@@ -121,9 +121,6 @@ func (r *Resolver) notify(old, fresh *Record) {
 	}
 }
 
-// Len returns the number of cached records.
-func (r *Resolver) Len() int { return r.cache.len() }
-
 type cacheKey struct {
 	host string
 	port int

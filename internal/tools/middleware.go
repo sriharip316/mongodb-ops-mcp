@@ -5,9 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
-	"unicode/utf8"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/sriharip316/mongodb-ops-mcp/internal/audit"
@@ -32,15 +31,7 @@ func InvocationID(ctx context.Context) string {
 }
 
 // newID returns a UUIDv7: time-ordered, so audit rows sort by invocation.
-func newID() string {
-	id, err := uuid.NewV7()
-	if err != nil {
-		// Without a usable clock reading fall back to a random id:
-		// uniqueness is what the audit trail needs.
-		return uuid.NewString()
-	}
-	return id.String()
-}
+func newID() string { return uuid.NewV7().String() }
 
 // Middleware wraps every tools/call. It owns the invocation id, turns an
 // SDK rejection into a standard INVALID_ARGUMENT envelope, sets IsError from
@@ -151,7 +142,7 @@ func (d *Deps) record(ctx context.Context, req mcp.Request, toolName, id string,
 	var caller string
 	if d.TrustProxy {
 		if extra := req.GetExtra(); extra != nil {
-			caller = cutRunes(extra.Header.Get(d.CallerHeader), maxCallerLen)
+			caller = audit.Cut(extra.Header.Get(d.CallerHeader), maxCallerLen)
 		}
 	}
 
@@ -228,12 +219,4 @@ func textOf(content []mcp.Content) string {
 		}
 	}
 	return out
-}
-
-// cutRunes shortens a value to n characters.
-func cutRunes(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
-	}
-	return string([]rune(s)[:n])
 }

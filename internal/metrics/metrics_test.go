@@ -113,14 +113,8 @@ func TestInflightIsPerDeploymentAndCleansUp(t *testing.T) {
 	out := scrape(t, r)
 	wantLine(t, out, `mongodb_ops_mcp_inflight_operations{deployment_name="prod-orders"} 2`)
 	wantLine(t, out, `mongodb_ops_mcp_inflight_operations{deployment_name="staging-rs"} 1`)
-	if got := r.Inflight("prod-orders"); got != 2 {
-		t.Errorf("Inflight = %d, want 2", got)
-	}
 
 	r.AddInflight("prod-orders", -2)
-	if got := r.Inflight("prod-orders"); got != 0 {
-		t.Errorf("Inflight after release = %d, want 0", got)
-	}
 	if out = scrape(t, r); strings.Contains(out, "prod-orders") {
 		t.Error("a deployment at zero in-flight calls must not be exported")
 	}

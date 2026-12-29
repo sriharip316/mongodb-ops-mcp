@@ -4,8 +4,6 @@ package app
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -98,39 +96,9 @@ type server struct {
 func newServer(cfg *config.Config, logger *slog.Logger, version string) (*server, error) {
 	reg := metrics.New(version, time.Now())
 
-	var ca *x509.CertPool
-	if cfg.MongoTLSCAFile != "" {
-		var err error
-		if ca, err = loadCA(cfg.MongoTLSCAFile); err != nil {
-			return nil, fmt.Errorf("MONGO_TLS_CA_FILE: %w", err)
-		}
-	}
-	var clientCert *tls.Certificate
-	if cfg.MongoTLSCertKeyFile != "" {
-		var err error
-		if clientCert, err = loadClientCertPair(cfg.MongoTLSCertKeyFile, cfg.MongoTLSCertKeyFile); err != nil {
-			return nil, fmt.Errorf("MONGO_TLS_CERT_KEY_FILE: %w", err)
-		}
-	}
-
-	var cmdbCA *x509.CertPool
-	if cfg.CMDBTLSCAFile != "" {
-		var err error
-		if cmdbCA, err = loadCA(cfg.CMDBTLSCAFile); err != nil {
-			return nil, fmt.Errorf("CMDB_TLS_CA_FILE: %w", err)
-		}
-	}
-	var cmdbClientCert *tls.Certificate
-	if cfg.CMDBTLSCertFile != "" || cfg.CMDBTLSKeyFile != "" {
-		var err error
-		if cmdbClientCert, err = loadClientCertPair(cfg.CMDBTLSCertFile, cfg.CMDBTLSKeyFile); err != nil {
-			return nil, fmt.Errorf("CMDB_TLS_CERT_FILE/CMDB_TLS_KEY_FILE: %w", err)
-		}
-	}
-
 	store, err := cmdb.Open(cfg.CMDBDSN, cfg.MongoAuthSource, cmdb.TLSConfig{
-		RootCAs:    cmdbCA,
-		ClientCert: cmdbClientCert,
+		RootCAs:    cfg.CMDBTLSCA,
+		ClientCert: cfg.CMDBTLSCert,
 	})
 	if err != nil {
 		// cmdb.Open says what is wrong with the DSN without repeating it.
@@ -160,7 +128,7 @@ func newServer(cfg *config.Config, logger *slog.Logger, version string) (*server
 		Pool:     clientPool{pool},
 		Limiter:  limiter,
 		Creds:    creds,
-		TLS:      mongox.TLSConfig{RootCAs: ca, ClientCert: clientCert},
+		TLS:      mongox.TLSConfig{RootCAs: cfg.MongoTLSCA, ClientCert: cfg.MongoTLSCert},
 
 		MaxPayloadBytes:    cfg.MaxPayloadBytes,
 		OpOverheadMS:       cfg.OpOverheadMS,
@@ -296,40 +264,6 @@ type clientPool struct{ *mongox.Pool }
 
 func (p clientPool) Acquire(key mongox.Key, build func() (*options.ClientOptions, error)) (tools.ClientHandle, error) {
 	return p.Pool.Acquire(key, build)
-}
-
-// loadCA reads the PEM certificates every MongoDB connection trusts.
-func loadCA(path string) (*x509.CertPool, error) {
-	pem, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(pem) {
-		return nil, errors.New("no PEM certificate found in the file")
-	}
-	return pool, nil
-}
-
-// loadClientCertPair reads the client certificate chain and private key PEM
-// files for mTLS. certPath and keyPath may name the same combined PEM file.
-func loadClientCertPair(certPath, keyPath string) (*tls.Certificate, error) {
-	certPEM, err := os.ReadFile(certPath)
-	if err != nil {
-		return nil, err
-	}
-	keyPEM := certPEM
-	if keyPath != certPath {
-		keyPEM, err = os.ReadFile(keyPath)
-		if err != nil {
-			return nil, err
-		}
-	}
-	cert, err := tls.X509KeyPair(certPEM, keyPEM)
-	if err != nil {
-		return nil, err
-	}
-	return &cert, nil
 }
 
 // readiness answers /readyz (SPEC.md §7.3): the CMDB must be reachable and

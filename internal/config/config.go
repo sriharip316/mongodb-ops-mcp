@@ -97,7 +97,11 @@ type Config struct {
 	CMDBTLSCAFile   string        // CMDB_TLS_CA_FILE
 	CMDBTLSCertFile string        // CMDB_TLS_CERT_FILE
 	CMDBTLSKeyFile  string        // CMDB_TLS_KEY_FILE
-	ClientPoolMax   int           // CLIENT_POOL_MAX
+	// The TLS files above, read and parsed once; each is nil when its
+	// variable is unset.
+	CMDBTLSCA     *x509.CertPool   // CMDB_TLS_CA_FILE
+	CMDBTLSCert   *tls.Certificate // CMDB_TLS_CERT_FILE and CMDB_TLS_KEY_FILE
+	ClientPoolMax int              // CLIENT_POOL_MAX
 
 	// Shared MongoDB credentials and TLS.
 	MongoUsername       string            // MONGO_USERNAME
@@ -108,6 +112,8 @@ type Config struct {
 	MongoAuthMechanism  string            // MONGO_AUTH_MECHANISM
 	MongoTLSCAFile      string            // MONGO_TLS_CA_FILE
 	MongoTLSCertKeyFile string            // MONGO_TLS_CERT_KEY_FILE
+	MongoTLSCA          *x509.CertPool    // MONGO_TLS_CA_FILE, parsed
+	MongoTLSCert        *tls.Certificate  // MONGO_TLS_CERT_KEY_FILE, parsed
 
 	// Deadline and payload guardrails.
 	MaxTimeMSCeiling int // MAX_TIME_MS_CEILING
@@ -373,7 +379,7 @@ func (l *loader) validate(cfg *Config) {
 		}
 	}
 	if cfg.CMDBTLSCAFile != "" {
-		l.caFile(EnvCMDBTLSCAFile, cfg.CMDBTLSCAFile)
+		cfg.CMDBTLSCA = l.caFile(EnvCMDBTLSCAFile, cfg.CMDBTLSCAFile)
 	}
 	switch {
 	case cfg.CMDBTLSCertFile != "" && cfg.CMDBTLSKeyFile == "":
@@ -381,13 +387,13 @@ func (l *loader) validate(cfg *Config) {
 	case cfg.CMDBTLSKeyFile != "" && cfg.CMDBTLSCertFile == "":
 		l.fail(EnvCMDBTLSCertFile, "is required when %s is set", EnvCMDBTLSKeyFile)
 	case cfg.CMDBTLSCertFile != "" && cfg.CMDBTLSKeyFile != "":
-		l.certKeyPair(EnvCMDBTLSCertFile, cfg.CMDBTLSCertFile, EnvCMDBTLSKeyFile, cfg.CMDBTLSKeyFile)
+		cfg.CMDBTLSCert = l.certKeyPair(EnvCMDBTLSCertFile, cfg.CMDBTLSCertFile, EnvCMDBTLSKeyFile, cfg.CMDBTLSKeyFile)
 	}
 	if cfg.MongoTLSCAFile != "" {
-		l.caFile(EnvMongoTLSCAFile, cfg.MongoTLSCAFile)
+		cfg.MongoTLSCA = l.caFile(EnvMongoTLSCAFile, cfg.MongoTLSCAFile)
 	}
 	if cfg.MongoTLSCertKeyFile != "" {
-		l.certKeyPair(EnvMongoTLSCertKeyFile, cfg.MongoTLSCertKeyFile, EnvMongoTLSCertKeyFile, cfg.MongoTLSCertKeyFile)
+		cfg.MongoTLSCert = l.certKeyPair(EnvMongoTLSCertKeyFile, cfg.MongoTLSCertKeyFile, EnvMongoTLSCertKeyFile, cfg.MongoTLSCertKeyFile)
 	}
 	if cfg.ExplainProdMaxTime > cfg.ExplainMaxTimeMS {
 		l.fail(EnvExplainProdMaxTime, "%d is above %s (%d)", cfg.ExplainProdMaxTime, EnvExplainMaxTimeMS, cfg.ExplainMaxTimeMS)
@@ -397,42 +403,50 @@ func (l *loader) validate(cfg *Config) {
 	}
 }
 
-// caFile checks that the CA file exists and holds at least one certificate.
-func (l *loader) caFile(key, path string) {
+// caFile reads the CA file into a pool. A file that cannot be read or holds
+// no certificate is reported under key, and nothing is kept.
+func (l *loader) caFile(key, path string) *x509.CertPool {
 	pem, err := os.ReadFile(path)
 	if err != nil {
 		l.fail(key, "cannot read %s", path)
-		return
+		return nil
 	}
-	if !x509.NewCertPool().AppendCertsFromPEM(pem) {
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
 		l.fail(key, "%s holds no PEM certificate", path)
+		return nil
 	}
+	return pool
 }
 
-// certKeyPair checks that the client certificate and key files exist and parse
-// as an X.509 key pair. certPath and keyPath may point to the same combined
-// PEM file.
-func (l *loader) certKeyPair(certKey, certPath, keyKey, keyPath string) {
+// certKeyPair reads the client certificate and key into a TLS certificate.
+// certPath and keyPath may point to the same combined PEM file. A problem
+// with the certificate is reported under certKey and one with the key under
+// keyKey; nothing is kept of a pair that does not parse.
+func (l *loader) certKeyPair(certKey, certPath, keyKey, keyPath string) *tls.Certificate {
 	certPEM, err := os.ReadFile(certPath)
 	if err != nil {
 		l.fail(certKey, "cannot read %s", certPath)
-		return
+		return nil
 	}
 	keyPEM := certPEM
 	if keyPath != certPath {
 		keyPEM, err = os.ReadFile(keyPath)
 		if err != nil {
 			l.fail(keyKey, "cannot read %s", keyPath)
-			return
+			return nil
 		}
 	}
-	if _, err := tls.X509KeyPair(certPEM, keyPEM); err != nil {
+	cert, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
 		if certPath == keyPath {
 			l.fail(certKey, "%s is not a valid PEM certificate and key pair: %v", certPath, err)
-			return
+			return nil
 		}
 		l.fail(certKey, "%s and %s are not a valid PEM certificate and key pair: %v", certPath, keyPath, err)
+		return nil
 	}
+	return &cert
 }
 
 func isTokenChar(c rune) bool {

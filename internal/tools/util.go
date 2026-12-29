@@ -70,13 +70,9 @@ func cutBytes(text string, max int) string {
 func withoutKeys(d bson.D, keys ...string) bson.D {
 	out := make(bson.D, 0, len(d))
 	for _, e := range d {
-		if !contains(keys, e.Key) {
+		if !slices.Contains(keys, e.Key) {
 			out = append(out, e)
 		}
 	}
 	return out
-}
-
-func contains(list []string, s string) bool {
-	return slices.Contains(list, s)
 }

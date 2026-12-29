@@ -71,7 +71,8 @@ func (h Hello) Role() string {
 
 // InSet reports whether host is one of the members the node knows about.
 func (h Hello) InSet(host string) bool {
-	return host == h.Primary || contains(h.Hosts, host) || contains(h.Passives, host) || contains(h.Arbiters, host)
+	return host == h.Primary || slices.Contains(h.Hosts, host) ||
+		slices.Contains(h.Passives, host) || slices.Contains(h.Arbiters, host)
 }
 
 // Now returns the node's wall clock when it answered hello, or the zero
@@ -81,10 +82,6 @@ func (h Hello) Now() time.Time {
 		return time.Time{}
 	}
 	return time.UnixMilli(int64(h.LocalTime)).UTC()
-}
-
-func contains(list []string, want string) bool {
-	return slices.Contains(list, want)
 }
 
 // Hello runs hello on the connection and refuses servers older than 7.0. It

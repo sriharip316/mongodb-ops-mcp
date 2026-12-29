@@ -176,6 +176,9 @@ func TestEveryVariableCanBeOverridden(t *testing.T) {
 			t.Errorf("%s = %v, want %v", c.name, c.got, c.want)
 		}
 	}
+	if cfg.CMDBTLSCA == nil || cfg.CMDBTLSCert == nil {
+		t.Error("the CMDB TLS files were not parsed")
+	}
 }
 
 func TestPasswordMayComeFromAFile(t *testing.T) {
@@ -320,6 +323,9 @@ func TestTLSCAFile(t *testing.T) {
 	if cfg.MongoTLSCAFile != good {
 		t.Errorf("MongoTLSCAFile = %q, want %q", cfg.MongoTLSCAFile, good)
 	}
+	if cfg.MongoTLSCA == nil {
+		t.Error("MongoTLSCA = nil, want the parsed CA")
+	}
 
 	env[EnvMongoTLSCAFile] = empty
 	if _, err = load(t, env); err == nil || !strings.Contains(err.Error(), "holds no PEM certificate") {
@@ -384,6 +390,9 @@ func TestTLSCertKeyFileAndX509(t *testing.T) {
 	}
 	if cfg.MongoTLSCertKeyFile != combined {
 		t.Errorf("MongoTLSCertKeyFile = %q, want %q", cfg.MongoTLSCertKeyFile, combined)
+	}
+	if cfg.MongoTLSCert == nil {
+		t.Error("MongoTLSCert = nil, want the parsed certificate and key")
 	}
 
 	// Invalid combined PEM and missing file.

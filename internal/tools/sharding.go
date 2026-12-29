@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.mongodb.org/mongo-driver/v2/bson"
 
+	"github.com/sriharip316/mongodb-ops-mcp/internal/audit"
 	"github.com/sriharip316/mongodb-ops-mcp/internal/bsonjson"
 	"github.com/sriharip316/mongodb-ops-mcp/internal/guard"
 	"github.com/sriharip316/mongodb-ops-mcp/internal/mongox"
@@ -84,7 +85,7 @@ func shardingOverview(c *call, _ *shardingInput) error {
 		seen[name] = true
 		databases = append(databases, map[string]any{
 			"name":                name,
-			"primary":             nullable(bsonjson.Str(doc, "primary")),
+			"primary":             audit.Nullable(bsonjson.Str(doc, "primary")),
 			"sharded_collections": sharded[name],
 		})
 		return nil

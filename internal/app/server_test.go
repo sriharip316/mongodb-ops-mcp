@@ -308,17 +308,18 @@ func TestReadiness(t *testing.T) {
 	}
 }
 
-// TestLoadCA reads a CA file the way a deployment hands one over. The
-// certificate is generated here: a real CA's key is not something a test
-// keeps.
-func TestLoadCA(t *testing.T) {
+// selfSignedPEM returns a self-signed certificate and its private key as PEM.
+// A test's certificates are generated here: a real CA's key is not something
+// a test keeps.
+func selfSignedPEM(t *testing.T, commonName string) (certPEM, keyPEM []byte) {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	template := &x509.Certificate{
 		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "mongodb-lab-ca"},
+		Subject:               pkix.Name{CommonName: commonName},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(time.Hour),
 		IsCA:                  true,
@@ -329,88 +330,63 @@ func TestLoadCA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if pool, err := loadCA(path); err != nil || pool == nil {
-		t.Errorf("loadCA = %v, %v", pool, err)
-	}
-
-	empty := filepath.Join(t.TempDir(), "empty.pem")
-	if err := os.WriteFile(empty, []byte("not a certificate"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := loadCA(empty); err == nil {
-		t.Error("a file without a certificate is refused at startup")
-	}
-	if _, err := loadCA(filepath.Join(t.TempDir(), "missing.pem")); err == nil {
-		t.Error("a missing file is refused at startup")
-	}
-
-	// Combined client cert+key PEM for mTLS.
 	keyDER, err := x509.MarshalECPrivateKey(key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
-	combined := filepath.Join(t.TempDir(), "client.pem")
-	if err := os.WriteFile(combined, append(certPEM, keyPEM...), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if cert, err := loadClientCertPair(combined, combined); err != nil || cert == nil {
-		t.Errorf("loadClientCertPair(combined) = %v, %v", cert, err)
-	}
-	if _, err := loadClientCertPair(path, path); err == nil {
-		t.Error("a cert-only file without a private key is refused at startup")
-	}
-	if _, err := loadClientCertPair(filepath.Join(t.TempDir(), "missing.pem"), combined); err == nil {
-		t.Error("a missing client cert file is refused at startup")
-	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+}
 
-	// Separate client cert and key PEM files for MariaDB CMDB mTLS.
+// TestServerTLS: the MongoDB connections get the TLS material Load parsed
+// from the MONGO_TLS_* variables, and not the CMDB's. newServer also refuses
+// a DSN that turns TLS off while a CMDB CA file is named, without echoing
+// the DSN.
+func TestServerTLS(t *testing.T) {
+	mongoCert, mongoKey := selfSignedPEM(t, "mongodb-lab-ca")
+	cmdbCert, cmdbKey := selfSignedPEM(t, "cmdb-lab-ca")
 	dir := t.TempDir()
-	certFile := filepath.Join(dir, "cert.pem")
-	keyFile := filepath.Join(dir, "key.pem")
-	if err := os.WriteFile(certFile, certPEM, 0o600); err != nil {
-		t.Fatal(err)
+	for name, b := range map[string][]byte{
+		"mongo-ca.pem":     mongoCert,
+		"mongo-client.pem": append(slices.Clone(mongoCert), mongoKey...),
+		"cmdb-ca.pem":      cmdbCert,
+		"cmdb-client.pem":  append(slices.Clone(cmdbCert), cmdbKey...),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := os.WriteFile(keyFile, keyPEM, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if cert, err := loadClientCertPair(certFile, keyFile); err != nil || cert == nil {
-		t.Errorf("loadClientCertPair(separate) = %v, %v", cert, err)
-	}
-	if _, err := loadClientCertPair(certFile, filepath.Join(dir, "missing-key.pem")); err == nil {
-		t.Error("a missing client key file is refused at startup")
+	tlsFiles := map[string]string{
+		"MONGO_TLS_CA_FILE":       filepath.Join(dir, "mongo-ca.pem"),
+		"MONGO_TLS_CERT_KEY_FILE": filepath.Join(dir, "mongo-client.pem"),
+		"CMDB_TLS_CA_FILE":        filepath.Join(dir, "cmdb-ca.pem"),
+		"CMDB_TLS_CERT_FILE":      filepath.Join(dir, "cmdb-client.pem"),
+		"CMDB_TLS_KEY_FILE":       filepath.Join(dir, "cmdb-client.pem"),
 	}
 
-	// newServer accepts valid CMDB TLS config and rejects tls=false conflict without leaking DSN secret.
-	cfg, err := config.Load(cmdbless(map[string]string{
-		"CMDB_TLS_CA_FILE":   path,
-		"CMDB_TLS_CERT_FILE": certFile,
-		"CMDB_TLS_KEY_FILE":  keyFile,
-	}))
+	cfg, err := config.Load(cmdbless(tlsFiles))
 	if err != nil {
-		t.Fatalf("config.Load with CMDB TLS: %v", err)
+		t.Fatalf("config.Load with TLS files: %v", err)
 	}
 	srv, err := newServer(cfg, quietLogger(), "test")
 	if err != nil {
-		t.Fatalf("newServer with CMDB TLS: %v", err)
+		t.Fatalf("newServer with TLS: %v", err)
 	}
 	srv.close()
-
-	conflictCfg, err := config.Load(cmdbless(map[string]string{
-		"CMDB_DSN":         "mcp_ops:secret-marker@tcp(127.0.0.1:1)/agent_cmdb?tls=false",
-		"CMDB_TLS_CA_FILE": path,
-	}))
-	if err != nil {
-		t.Fatalf("config.Load conflict case: %v", err)
+	if srv.deps.TLS.RootCAs != cfg.MongoTLSCA || srv.deps.TLS.ClientCert != cfg.MongoTLSCert {
+		t.Error("the MongoDB connections were not given the MONGO_TLS_* material")
 	}
-	if _, err := newServer(conflictCfg, quietLogger(), "test"); err == nil {
+
+	// A DSN with tls=false contradicts a named CMDB CA file.
+	withoutTLS := maps.Clone(tlsFiles)
+	withoutTLS["CMDB_DSN"] = "mcp_ops:secret-marker@tcp(127.0.0.1:1)/agent_cmdb?tls=false"
+	conflict, err := config.Load(cmdbless(withoutTLS))
+	if err != nil {
+		t.Fatalf("config.Load with tls=false and CMDB_TLS_CA_FILE: %v", err)
+	}
+	if _, err := newServer(conflict, quietLogger(), "test"); err == nil {
 		t.Fatal("newServer accepted tls=false alongside CMDB_TLS_CA_FILE")
 	} else if strings.Contains(err.Error(), "secret-marker") {
-		t.Errorf("error %q leaks DSN password", err)
+		t.Errorf("error %q leaks the DSN password", err)
 	}
 }
