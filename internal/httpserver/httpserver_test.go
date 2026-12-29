@@ -106,6 +106,11 @@ func TestHostAllowList(t *testing.T) {
 
 		{"listed Host, any case", []string{"mcp.corp.example"}, "MCP.Corp.Example", loopback, http.StatusTeapot},
 		{"listed Host with a port", []string{"mcp.corp.example"}, "mcp.corp.example:8443", loopback, http.StatusTeapot},
+		{"listed Host and port", []string{"mcp.corp.example:8443"}, "mcp.corp.example:8443", loopback, http.StatusTeapot},
+		{"listed Host with a port, sent without one", []string{"mcp.corp.example:8443"}, "mcp.corp.example", loopback, http.StatusTeapot},
+		{"listed IPv6 Host with a port", []string{"[fd00::1]:8443"}, "[fd00::1]:8443", loopback, http.StatusTeapot},
+		{"a listed port admits no other Host", []string{"mcp.corp.example:8443"}, "rebind.evil.example:8443", loopback, http.StatusForbidden},
+		{"a port alone lists no Host", []string{":8443"}, "", loopback, http.StatusForbidden},
 		{"loopback Host", []string{"mcp.corp.example"}, "localhost:8080", loopback, http.StatusTeapot},
 		{"IPv6 loopback Host", []string{"mcp.corp.example"}, "[::1]:8080", loopback, http.StatusTeapot},
 		{"unlisted Host on a loopback listener", []string{"mcp.corp.example"}, "rebind.evil.example", loopback, http.StatusForbidden},

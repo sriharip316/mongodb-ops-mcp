@@ -190,7 +190,8 @@ terminates authentication.
   except the gateway.
 - The SDK refuses a loopback request that carries a non-loopback `Host`
   header (DNS-rebinding protection). A gateway that proxies with its own
-  `Host` must be listed in `MCP_ALLOWED_HOSTS`, comma-separated exact values;
+  `Host` must be listed in `MCP_ALLOWED_HOSTS`, comma-separated hostnames
+  (ports on either an entry or the request `Host` are ignored);
   an unlisted non-loopback `Host` is still refused with `403`.
 - `explain_query` needs `confirm_prod_execution` to execute on prod. The
   server cannot tell who set the flag: forward it only when the orchestrator

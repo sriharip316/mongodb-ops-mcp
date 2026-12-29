@@ -519,3 +519,20 @@ func TestCMDBTLSFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestAllowedHostsValidation(t *testing.T) {
+	for _, valid := range []string{"mcp.corp.example:8443", "[fd00::1]:8443", "[fd00::1]", "fd00::1", "mcp.corp.example"} {
+		m := base()
+		m[EnvAllowedHosts] = valid
+		if _, err := load(t, m); err != nil {
+			t.Errorf("MCP_ALLOWED_HOSTS=%q: unexpected error: %v", valid, err)
+		}
+	}
+	for _, bad := range []string{":8443", "mcp.corp.example:", "mcp.corp.example:abc", "mcp.corp.example:0", "mcp.corp.example:70000", "[]"} {
+		m := base()
+		m[EnvAllowedHosts] = bad
+		if _, err := load(t, m); err == nil || !strings.Contains(err.Error(), EnvAllowedHosts+":") {
+			t.Errorf("MCP_ALLOWED_HOSTS=%q: err = %v, want error naming %s", bad, err, EnvAllowedHosts)
+		}
+	}
+}

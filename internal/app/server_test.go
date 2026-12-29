@@ -215,6 +215,7 @@ func TestAllowedHostsThroughTheSDK(t *testing.T) {
 	}{
 		{"no list: the SDK rejects a public Host", "", "mcp.corp.example", http.StatusForbidden},
 		{"listed Host passes", "mcp.corp.example, other.corp.example", "mcp.corp.example", reachedMCP},
+		{"listed Host with a port passes", "mcp.corp.example:8443", "mcp.corp.example:8443", reachedMCP},
 		{"unlisted Host is rejected", "mcp.corp.example", "rebind.evil.example", http.StatusForbidden},
 		{"loopback Host always passes", "mcp.corp.example", "127.0.0.1", reachedMCP},
 	}

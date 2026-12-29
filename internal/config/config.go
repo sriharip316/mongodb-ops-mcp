@@ -293,16 +293,33 @@ func (l *loader) hostList(key string) []string {
 		return nil
 	}
 	var hosts []string
+	bad := false
 	for h := range strings.SplitSeq(raw, ",") {
 		h = strings.ToLower(strings.TrimSpace(h))
 		if h == "" {
+			continue
+		}
+		if host, port, err := net.SplitHostPort(h); err == nil {
+			if host == "" {
+				l.fail(key, "%q names no host", h)
+				bad = true
+				continue
+			}
+			if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+				l.fail(key, "%q has an invalid port", h)
+				bad = true
+				continue
+			}
+		} else if strings.Trim(h, "[]") == "" {
+			l.fail(key, "%q names no host", h)
+			bad = true
 			continue
 		}
 		if !slices.Contains(hosts, h) {
 			hosts = append(hosts, h)
 		}
 	}
-	if len(hosts) == 0 {
+	if len(hosts) == 0 && !bad {
 		l.fail(key, "%q names no host", raw)
 	}
 	return hosts

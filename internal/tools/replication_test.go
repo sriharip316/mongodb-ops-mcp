@@ -452,3 +452,38 @@ func TestShardingOverviewWithoutShardState(t *testing.T) {
 		map[string]any{"name": "shardA", "host": "shardA/a:27018", "tags": []any{"eu"}},
 	})
 }
+
+// TestShardingOverviewReadPreference: the reads go to a secondary unless
+// target_primary asks for the config server primary. Every deployment-scoped
+// tool takes the flag (SPEC.md §5).
+func TestShardingOverviewReadPreference(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		flag   bool
+		wantRP readpref.Mode
+	}{
+		{"a secondary by default", false, readpref.SecondaryPreferredMode},
+		{"the config server primary with target_primary", true, readpref.PrimaryMode},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.resolver.rec.NodeType, h.resolver.rec.DeploymentMode = cmdb.NodeMongos, cmdb.ModeSharded
+			h.runner.script = []reply{
+				{name: "balancerStatus", db: "admin", doc: bson.D{{Key: "mode", Value: "off"}}},
+				{name: "find", db: "config"},
+				{name: "find", db: "config"},
+				{name: "find", db: "config"},
+				{name: "find", db: "config"},
+			}
+			h.expectOK(ToolGetShardingOverview, args(map[string]any{"target_primary": tt.flag}))
+			if len(h.runner.rps) != 6 {
+				t.Fatalf("commands run = %d, want hello and the five reads", len(h.runner.rps))
+			}
+			for i, rp := range h.runner.rps {
+				if rp.Mode() != tt.wantRP {
+					t.Errorf("command %d ran with read preference %v, want %v", i, rp.Mode(), tt.wantRP)
+				}
+			}
+		})
+	}
+}

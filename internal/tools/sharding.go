@@ -17,7 +17,10 @@ import (
 	"github.com/sriharip316/mongodb-ops-mcp/internal/mongox"
 )
 
-type shardingInput struct{ base }
+type shardingInput struct {
+	base
+	TargetPrimary bool `json:"target_primary,omitempty" jsonschema:"Read the config collections from the config server primary instead of a secondary (balancerStatus always queries the primary). Default: false."`
+}
 
 func addGetShardingOverview(s *mcp.Server, d *Deps) error {
 	return add(s, d, toolSpec{
@@ -25,7 +28,11 @@ func addGetShardingOverview(s *mcp.Server, d *Deps) error {
 		title: "Get sharding overview",
 		// deployment-scoped: the record's route is the mongos list.
 		description: "Reads the sharded cluster that server_name belongs to through its mongos: the shards and their tags, the balancer state, the mongos processes with their versions and last-ping age, and each database's primary shard and number of sharded collections. Read-only. The node named must be a mongos.",
-	}, noChecks[shardingInput], shardingOverview)
+	}, shardingChecks, shardingOverview)
+}
+
+func shardingChecks(in *shardingInput, _ json.RawMessage) callSpec {
+	return callSpec{prepare: readPrimary(in.TargetPrimary)}
 }
 
 func shardingOverview(c *call, _ *shardingInput) error {

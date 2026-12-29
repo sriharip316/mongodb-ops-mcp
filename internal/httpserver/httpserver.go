@@ -18,8 +18,9 @@ type Options struct {
 	// Metrics serves the Prometheus page.
 	Metrics http.Handler
 	// AllowedHosts holds the Host header values that MCP_ALLOWED_HOSTS
-	// names, exactly and in lower case. Empty leaves the SDK's own
-	// DNS-rebinding protection untouched.
+	// names, in lower case. A port, on an entry or on a request, is
+	// ignored. Empty leaves the SDK's own DNS-rebinding protection
+	// untouched.
 	AllowedHosts []string
 	// Ready reports whether the server can serve a tool call, and why not.
 	Ready func() (bool, []string)
@@ -102,7 +103,10 @@ func allowHosts(allowed []string, next http.Handler) http.Handler {
 	}
 	list := make(map[string]bool, len(allowed))
 	for _, host := range allowed {
-		if host = strings.ToLower(strings.TrimSpace(host)); host != "" {
+		// The port is dropped from an entry exactly as from a request: a
+		// Host header carries the port the client used, which the list
+		// does not have to repeat.
+		if host = hostOf(strings.ToLower(strings.TrimSpace(host))); host != "" {
 			list[host] = true
 		}
 	}
