@@ -1,6 +1,10 @@
 package cmdb
 
 import (
+	"net"
+	"strconv"
+	"strings"
+
 	"github.com/sriharip316/mongodb-ops-mcp/internal/envelope"
 	"github.com/sriharip316/mongodb-ops-mcp/internal/mongox"
 )
@@ -69,7 +73,7 @@ func (r *Record) Validate(authSource string) error {
 	if r.MongosURI == "" {
 		return r.bad("sharded deployment %s has no mongos_uri", r.DeploymentName)
 	}
-	if err := mongox.ValidateURI(r.MongosURI, mongox.ShapeMongos, "", authSource); err != nil {
+	if _, err := mongox.ValidateURI(r.MongosURI, mongox.ShapeMongos, "", authSource); err != nil {
 		return r.bad("%s mongos_uri: %s", r.DeploymentName, err)
 	}
 	if !r.HasConfigServer {
@@ -132,10 +136,10 @@ func (r *Record) validateNode(authSource string) error {
 		return r.bad("%s has unknown node_type %q", r.ServerName, r.NodeType)
 	}
 
-	if err := mongox.ValidateURI(r.DirectURI, mongox.ShapeDirect, "", authSource); err != nil {
-		return r.bad("%s direct_uri: %s", r.ServerName, err)
+	if err := r.checkDirectURI(authSource); err != nil {
+		return err
 	}
-	if err := mongox.ValidateURI(r.RSURI, mongox.ShapeReplicaSet, r.RSName, authSource); err != nil {
+	if _, err := mongox.ValidateURI(r.RSURI, mongox.ShapeReplicaSet, r.RSName, authSource); err != nil {
 		return r.bad("replica set %s uri: %s", r.RSName, err)
 	}
 	return nil
@@ -145,8 +149,17 @@ func (r *Record) checkStandalone(authSource string) error {
 	if r.NodeType != NodeMongod {
 		return r.bad("standalone deployment %s holds a %s (%s)", r.DeploymentName, r.NodeType, r.ServerName)
 	}
-	if err := mongox.ValidateURI(r.DirectURI, mongox.ShapeDirect, "", authSource); err != nil {
+	return r.checkDirectURI(authSource)
+}
+
+func (r *Record) checkDirectURI(authSource string) error {
+	hosts, err := mongox.ValidateURI(r.DirectURI, mongox.ShapeDirect, "", authSource)
+	if err != nil {
 		return r.bad("%s direct_uri: %s", r.ServerName, err)
+	}
+	want := net.JoinHostPort(strings.ToLower(r.FQDN), strconv.Itoa(r.Port))
+	if strings.ToLower(hosts[0]) != want {
+		return r.bad("%s direct_uri targets %s, want %s", r.ServerName, hosts[0], want)
 	}
 	return nil
 }

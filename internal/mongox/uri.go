@@ -84,11 +84,14 @@ func (t TLSConfig) Enabled() bool {
 }
 
 // ValidateURI checks a stored URI against its §2.3 contract without building
-// anything. Every failure is a CMDB_DATA_ERROR, because the URI comes from
-// the CMDB.
-func ValidateURI(uri string, shape URIShape, rsName, authSource string) error {
-	_, err := checkURI(uri, shape, rsName, authSource)
-	return err
+// anything and returns its parsed hosts. Every failure is a CMDB_DATA_ERROR,
+// because the URI comes from the CMDB.
+func ValidateURI(uri string, shape URIShape, rsName, authSource string) ([]string, error) {
+	opts, err := checkURI(uri, shape, rsName, authSource)
+	if err != nil {
+		return nil, err
+	}
+	return opts.Hosts, nil
 }
 
 // BuildOptions validates a stored URI against its §2.3 contract and returns

@@ -257,6 +257,7 @@ func TestResolverNotifiesWhenARecordChanges(t *testing.T) {
 	// A different record reports the previous form.
 	clk.advance(ttl + time.Second)
 	f.set(with(rsMember(), func(rec *Record) {
+		rec.Port = 27019
 		rec.DirectURI = "mongodb://mongo-a.corp.local:27019/?directConnection=true&authSource=admin"
 	}), nil)
 	if _, err := r.Resolve(t.Context(), "mongo-a:27018"); err != nil {

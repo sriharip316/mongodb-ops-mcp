@@ -13,11 +13,13 @@ func isCode(err error, code envelope.Code) bool {
 
 // The URIs every valid record is built from.
 const (
-	directA   = "mongodb://mongo-a.corp.local:27018/?directConnection=true&authSource=admin"
-	rsURI     = "mongodb://mongo-a.corp.local:27017,mongo-b.corp.local:27017/?replicaSet=rs0&authSource=admin"
-	shardURI  = "mongodb://sh1-a:27017,sh1-b:27017/?replicaSet=sh1&authSource=admin"
-	cfgURI    = "mongodb://cfg-a:27017/?replicaSet=cfg&authSource=admin"
-	mongosURI = "mongodb://mongos-a.corp.local:27017,mongos-b.corp.local:27017/?authSource=admin"
+	directA    = "mongodb://mongo-a.corp.local:27018/?directConnection=true&authSource=admin"
+	directSh1A = "mongodb://sh1-a.corp.local:27017/?directConnection=true&authSource=admin"
+	directSolo = "mongodb://solo.corp.local:27017/?directConnection=true&authSource=admin"
+	rsURI      = "mongodb://mongo-a.corp.local:27017,mongo-b.corp.local:27017/?replicaSet=rs0&authSource=admin"
+	shardURI   = "mongodb://sh1-a:27017,sh1-b:27017/?replicaSet=sh1&authSource=admin"
+	cfgURI     = "mongodb://cfg-a:27017/?replicaSet=cfg&authSource=admin"
+	mongosURI  = "mongodb://mongos-a.corp.local:27017,mongos-b.corp.local:27017/?authSource=admin"
 )
 
 func rsMember() *Record {
@@ -30,7 +32,7 @@ func rsMember() *Record {
 
 func shardMember() *Record {
 	return &Record{
-		ServerName: "sh1-a", FQDN: "sh1-a.corp.local", Port: 27017, NodeType: NodeMongod, DirectURI: directA,
+		ServerName: "sh1-a", FQDN: "sh1-a.corp.local", Port: 27017, NodeType: NodeMongod, DirectURI: directSh1A,
 		RSName: "sh1", RSRole: RoleShard, RSURI: shardURI,
 		DeploymentName: "prod-sharded", EnvTier: "prod", DeploymentMode: ModeSharded,
 		MongosURI: mongosURI, HasConfigServer: true,
@@ -39,7 +41,7 @@ func shardMember() *Record {
 
 func standalone() *Record {
 	return &Record{
-		ServerName: "solo", FQDN: "solo.corp.local", Port: 27017, NodeType: NodeMongod, DirectURI: directA,
+		ServerName: "solo", FQDN: "solo.corp.local", Port: 27017, NodeType: NodeMongod, DirectURI: directSolo,
 		DeploymentName: "dev-solo", EnvTier: "dev", DeploymentMode: ModeStandalone,
 	}
 }
@@ -61,6 +63,14 @@ func TestValidateAcceptsEveryRoutableShape(t *testing.T) {
 			r.NodeType, r.RSName, r.RSRole, r.RSURI, r.DirectURI = NodeMongos, "", "", "", mongosURI
 		})},
 		{"standalone", standalone()},
+		{"uppercase fqdn and URI host", with(rsMember(), func(r *Record) {
+			r.FQDN = "MONGO-A.CORP.LOCAL"
+			r.DirectURI = "mongodb://Mongo-A.Corp.Local:27018/?directConnection=true&authSource=admin"
+		})},
+		{"ipv6 direct_uri", with(rsMember(), func(r *Record) {
+			r.FQDN = "::1"
+			r.DirectURI = "mongodb://[::1]:27018/?directConnection=true&authSource=admin"
+		})},
 	}
 	for _, tc := range tests {
 		if err := tc.rec.Validate("admin"); err != nil {
@@ -100,6 +110,15 @@ func TestValidateRejectsInconsistentRecords(t *testing.T) {
 		{"sharded deployment without a config server", with(shardMember(), func(r *Record) { r.HasConfigServer = false }), "no active config_server replica set"},
 		{"mongos_uri with a replica set", with(shardMember(), func(r *Record) { r.MongosURI = rsURI }), "mongos_uri:"},
 		{"direct_uri without directConnection", with(rsMember(), func(r *Record) { r.DirectURI = "mongodb://mongo-a.corp.local:27018/?authSource=admin" }), "direct_uri:"},
+		{"direct_uri with another host", with(rsMember(), func(r *Record) {
+			r.DirectURI = "mongodb://mongo-b.corp.local:27018/?directConnection=true&authSource=admin"
+		}), "targets mongo-b.corp.local:27018, want mongo-a.corp.local:27018"},
+		{"direct_uri with another port", with(rsMember(), func(r *Record) {
+			r.DirectURI = "mongodb://mongo-a.corp.local:27017/?directConnection=true&authSource=admin"
+		}), "targets mongo-a.corp.local:27017, want mongo-a.corp.local:27018"},
+		{"standalone direct_uri with another host", with(standalone(), func(r *Record) {
+			r.DirectURI = directA
+		}), "targets mongo-a.corp.local:27018, want solo.corp.local:27017"},
 		{"direct_uri with credentials", with(rsMember(), func(r *Record) { r.DirectURI = "mongodb://u:p@mongo-a.corp.local:27018/?directConnection=true" }), "credentials"},
 		{"replica-set URI naming another set", with(rsMember(), func(r *Record) { r.RSURI = "mongodb://a:27017/?replicaSet=other&authSource=admin" }), "uri:"},
 		{"URI with a foreign authSource", with(rsMember(), func(r *Record) {

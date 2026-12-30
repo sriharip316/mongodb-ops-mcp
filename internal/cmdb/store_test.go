@@ -176,7 +176,7 @@ func TestStoreLookupMapsFailuresToUnavailable(t *testing.T) {
 func TestStoreLookupChecksForAConfigServerInShardedDeployments(t *testing.T) {
 	shardRow := func() *sqlmock.Rows {
 		return sqlmock.NewRows(lookupColumns).AddRow(
-			"sh1-a", "sh1-a.corp.local", 27017, NodeMongod, directA,
+			"sh1-a", "sh1-a.corp.local", 27017, NodeMongod, directSh1A,
 			"sh1", RoleShard, shardURI,
 			"prod-sharded", "prod", ModeSharded, mongosURI,
 		)
