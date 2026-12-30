@@ -3,6 +3,7 @@ package mongox
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
@@ -26,6 +27,14 @@ func TestMapErrorFollowsTheSpecTable(t *testing.T) {
 		Wrapped: context.DeadlineExceeded,
 	}
 	throughMongos := mongo.CommandError{Code: 0, Message: "replSetGetStatus is not supported through mongos"}
+	// Recorded from the driver against a live 7.0 node, through a proxy that
+	// cut the connection: a connection that failed or dropped comes back as
+	// a command error with no code, labelled NetworkError and wrapping
+	// topology.ConnectionError.
+	refusedAtCheckout := mongo.CommandError{Labels: []string{"NetworkError"}, Wrapped: topology.ConnectionError{
+		Wrapped: errors.New("failed to connect to 127.0.0.1:37017: dial tcp 127.0.0.1:37017: connect: connection refused"),
+	}}
+	droppedMidCommand := mongo.CommandError{Labels: []string{"NetworkError"}, Wrapped: topology.ConnectionError{ConnectionID: "127.0.0.1:37017", Wrapped: io.EOF}}
 
 	tests := []struct {
 		name          string
@@ -53,6 +62,8 @@ func TestMapErrorFollowsTheSpecTable(t *testing.T) {
 		{"canceled by the caller", context.Canceled, envelope.MongodbError, "request was canceled", "", false},
 		{"canceled selection error", topology.ServerSelectionError{Wrapped: context.Canceled}, envelope.MongodbError, "request was canceled", "", false},
 		{"client disconnected", mongo.ErrClientDisconnected, envelope.MongodbError, "disconnected because its CMDB record or credentials changed", "", false},
+		{"connection refused at checkout", refusedAtCheckout, envelope.ConnectionTimeout, "failed before the server answered", "connection refused", true},
+		{"connection dropped mid-command", droppedMidCommand, envelope.ConnectionTimeout, "failed before the server answered", "closed unexpectedly", true},
 		{"unknown error", errors.New("boom"), envelope.InternalError, "unexpected fault", "boom", false},
 	}
 	for _, tc := range tests {

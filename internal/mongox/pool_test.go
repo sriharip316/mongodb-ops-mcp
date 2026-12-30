@@ -107,11 +107,15 @@ func TestPoolReusesAClientPerKey(t *testing.T) {
 	if mode.Client() == h1.Client() {
 		t.Error("a direct and a deployment route shared one client")
 	}
-	if n := fd.connectCalls.Load(); n != 3 {
-		t.Errorf("connect calls = %d, want 3", n)
+	tier := acquire(t, p, Key{URI: "mongodb://a", EnvTier: "staging", CredentialGen: 1, Direct: true})
+	if tier.Client() == h1.Client() {
+		t.Error("two env tiers shared one client")
 	}
-	if p.Len() != 3 {
-		t.Errorf("Len = %d, want 3", p.Len())
+	if n := fd.connectCalls.Load(); n != 4 {
+		t.Errorf("connect calls = %d, want 4", n)
+	}
+	if p.Len() != 4 {
+		t.Errorf("Len = %d, want 4", p.Len())
 	}
 }
 

@@ -511,6 +511,28 @@ func TestRecordChangeEvictsClients(t *testing.T) {
 		t.Errorf("evicted %d clients, want the two the old record implied", len(h.pool.evicted))
 	}
 
+	// A changed env_tier moves no URI, but the clients were built with the
+	// old tier's password. Even if a stale prod request acquires again after
+	// eviction, EnvTier in the pool key keeps staging off that client.
+	h.pool.evicted = nil
+	retiered := *old
+	retiered.EnvTier = "staging"
+	h.deps.OnRecordChange(old, &retiered)
+	if len(h.pool.evicted) != 2 {
+		t.Errorf("evicted %d clients after an env_tier change, want the two the record implies", len(h.pool.evicted))
+	}
+	h.pool.keys = nil
+	validOld := testRecord()
+	validRetiered := *validOld
+	validRetiered.EnvTier = "staging"
+	h.resolver.rec = validOld
+	h.expectOK(ToolResolveServerTopology, args(nil))
+	h.resolver.rec = &validRetiered
+	h.expectOK(ToolResolveServerTopology, args(nil))
+	if len(h.pool.keys) != 2 || h.pool.keys[0].EnvTier != "prod" || h.pool.keys[1].EnvTier != "staging" {
+		t.Errorf("pool keys after env_tier change = %+v, want separate prod and staging keys", h.pool.keys)
+	}
+
 	h.pool.evicted = nil
 	h.deps.OnRecordChange(old, old)
 	if len(h.pool.evicted) != 0 {

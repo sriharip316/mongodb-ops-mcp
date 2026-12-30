@@ -146,7 +146,7 @@ CREATE TABLE mongodb_servers (
 ## 3. Connection Management & Caching
 
 - **CMDB TTL Cache:** Cache resolved server records in memory for **5 minutes** with a stale-while-revalidate fallback. This prevents alert storms from hammering MariaDB and keeps MongoDB diagnostics functional if MariaDB is briefly unavailable.
-- **MongoDB LRU Client Pool:** Maintain an in-memory LRU cache of `MongoClient` instances keyed by `(resolved_uri, credential_generation, direct_mode)` with a cap of **50 active clients**. A client is `Disconnect()`ed when it is evicted or when its CMDB record changes.
+- **MongoDB LRU Client Pool:** Maintain an in-memory LRU cache of `MongoClient` instances keyed by `(resolved_uri, env_tier, credential_generation, direct_mode)` with a cap of **50 active clients**. A client is `Disconnect()`ed when it is evicted or when its CMDB record changes.
 - **Strict Driver Limits:** all five options are honored by `mongo-driver/v2`:
   - `maxPoolSize=2`, `minPoolSize=0`
   - `maxIdleTimeMS=60000`
@@ -281,9 +281,9 @@ Every tool accepts `server_name` (string, required; accepts `host` or `host:port
 
 ### 5.3 Sharding Diagnostics
 
-| Tool                                | Underlying Command                                                                                          | Key Inputs                                                                                                                                                      | Returns                                                                                                                                         |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get_sharding_overview`             | `config.shards`, `config.databases`, `config.collections`, `config.mongos`, `balancerStatus` (via `mongos`) | `server_name`, `target_primary`                                                                                                                                 | Shard list & tags, balancer state/rounds, `mongos` list with versions and last-ping age, database primary shards and sharded-collection counts. |
+| Tool                                | Underlying Command                                                                                          | Key Inputs                                                                                                                                                                        | Returns                                                                                                                                         |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_sharding_overview`             | `config.shards`, `config.databases`, `config.collections`, `config.mongos`, `balancerStatus` (via `mongos`) | `server_name`, `target_primary`                                                                                                                                                   | Shard list & tags, balancer state/rounds, `mongos` list with versions and last-ping age, database primary shards and sharded-collection counts. |
 | `get_collection_chunk_distribution` | `config.collections`, `config.chunks`, `config.tags` (via `mongos`)                                         | `server_name`, `namespace` (`db.coll`), `target_primary`, `include_chunk_ranges` (default `false`), `only_jumbo_chunks` (default `false`), `max_ranges` (default `50`, max `200`) | Shard key & UUID, per-shard chunk & jumbo counts/percentages, zone tag ranges, and optional capped chunk `min`/`max` ranges.                    |
 
 - **`get_sharding_overview`:** balancer state comes from `balancerStatus` (`mode`, `inBalancerRound`, `numBalancerRounds`); `config.settings` and `config.locks` are empty on 7.0+. `config.databases.partitioned` is not maintained on 7.0 and absent on 8.0+, so sharded-collection counts are derived from `config.collections`. `config.mongos.ping` is a date; report it as `last_ping_seconds`.
@@ -389,28 +389,29 @@ Every tool accepts `server_name` (string, required; accepts `host` or `host:port
 
 ### 6.2 Standard Error Codes
 
-| Error Code            | Meaning                                                                                           | Agent Action                                                             |
-| --------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `INVALID_ARGUMENT`    | Input failed schema, limit, namespace or pipeline validation. No MongoDB call was made.           | Fix the arguments; never retry unchanged.                                |
-| `SERVER_NOT_FOUND`    | `server_name` missing or inactive in MariaDB CMDB.                                                | Verify hostname/port or fall back to control plane logs.                 |
-| `TOOL_NOT_APPLICABLE` | The resolved node type cannot serve the tool (§2.2).                                              | Pick a node the capability table allows.                                 |
-| `CMDB_UNAVAILABLE`    | MariaDB unreachable and no cached record.                                                         | Retry after a short delay; fall back to control-plane telemetry.         |
-| `CMDB_DATA_ERROR`     | Resolved record is inconsistent or its URI violates §2.3.                                         | Escalate to the CMDB owner.                                              |
-| `CONNECTION_TIMEOUT`  | Target MongoDB unreachable within `3000` ms (refused, DNS failure or no route).                   | Flag node crash, network partition, or severe CPU starvation.            |
-| `AUTH_FAILED`         | `18 AuthenticationFailed`: wrong or rotated credentials.                                          | Stop and escalate; retrying cannot help.                                 |
-| `AUTH_FORBIDDEN`      | `13 Unauthorized`: service account lacks privilege (e.g., `explain` where `read` is not granted). | Note permission boundary in RCA; use `serverStatus`/`currentOp` instead. |
-| `COMMAND_TIMEOUT`     | Operation deadline hit: `50 MaxTimeMSExpired`, context deadline, or `executionSuccess: false`.    | Report high load/lock contention; do not retry with higher verbosity.    |
-| `GUARDRAIL_BLOCKED`   | Blocked by server policy (e.g., `allPlansExecution` on a `prod` primary, stage not in allowlist). | Re-run with `queryPlanner` or target a secondary.                        |
-| `SERVER_BUSY`         | In-flight limit reached for the process or deployment.                                            | Back off and retry later.                                                |
-| `UNSUPPORTED_VERSION` | Target MongoDB older than 7.0.                                                                    | Diagnose with control-plane telemetry instead.                           |
-| `MONGODB_ERROR`       | Command failed on the server for a reason not listed above.                                       | Read `error.message`; do not retry blindly.                              |
-| `INTERNAL_ERROR`      | Unexpected fault inside `mongodb-ops-mcp`.                                                        | Report the `invocation_id`.                                              |
+| Error Code            | Meaning                                                                                                              | Agent Action                                                             |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `INVALID_ARGUMENT`    | Input failed schema, limit, namespace or pipeline validation. No MongoDB call was made.                              | Fix the arguments; never retry unchanged.                                |
+| `SERVER_NOT_FOUND`    | `server_name` missing or inactive in MariaDB CMDB.                                                                   | Verify hostname/port or fall back to control plane logs.                 |
+| `TOOL_NOT_APPLICABLE` | The resolved node type cannot serve the tool (§2.2).                                                                 | Pick a node the capability table allows.                                 |
+| `CMDB_UNAVAILABLE`    | MariaDB unreachable and no cached record.                                                                            | Retry after a short delay; fall back to control-plane telemetry.         |
+| `CMDB_DATA_ERROR`     | Resolved record is inconsistent or its URI violates §2.3.                                                            | Escalate to the CMDB owner.                                              |
+| `CONNECTION_TIMEOUT`  | Target MongoDB unreachable within `3000` ms (refused, DNS failure or no route), or the connection failed or dropped. | Flag node crash, network partition, or severe CPU starvation.            |
+| `AUTH_FAILED`         | `18 AuthenticationFailed`: wrong or rotated credentials.                                                             | Stop and escalate; retrying cannot help.                                 |
+| `AUTH_FORBIDDEN`      | `13 Unauthorized`: service account lacks privilege (e.g., `explain` where `read` is not granted).                    | Note permission boundary in RCA; use `serverStatus`/`currentOp` instead. |
+| `COMMAND_TIMEOUT`     | Operation deadline hit: `50 MaxTimeMSExpired`, context deadline, or `executionSuccess: false`.                       | Report high load/lock contention; do not retry with higher verbosity.    |
+| `GUARDRAIL_BLOCKED`   | Blocked by server policy (e.g., `allPlansExecution` on a `prod` primary, stage not in allowlist).                    | Re-run with `queryPlanner` or target a secondary.                        |
+| `SERVER_BUSY`         | In-flight limit reached for the process or deployment.                                                               | Back off and retry later.                                                |
+| `UNSUPPORTED_VERSION` | Target MongoDB older than 7.0.                                                                                       | Diagnose with control-plane telemetry instead.                           |
+| `MONGODB_ERROR`       | Command failed on the server for a reason not listed above.                                                          | Read `error.message`; do not retry blindly.                              |
+| `INTERNAL_ERROR`      | Unexpected fault inside `mongodb-ops-mcp`.                                                                           | Report the `invocation_id`.                                              |
 
 Driver errors are mapped as follows (`mongo-driver/v2`):
 
 | Driver result                                                                    | Error code                                    |
 | -------------------------------------------------------------------------------- | --------------------------------------------- |
 | `topology.ServerSelectionError` (wraps `context.DeadlineExceeded`)               | `CONNECTION_TIMEOUT`                          |
+| `mongo.CommandError` labelled `NetworkError` (connection refused or dropped)     | `CONNECTION_TIMEOUT`                          |
 | `mongo.CommandError` code `18`                                                   | `AUTH_FAILED`                                 |
 | `mongo.CommandError` code `13`                                                   | `AUTH_FORBIDDEN`                              |
 | `mongo.CommandError` code `50`, or `errors.Is(err, context.DeadlineExceeded)`    | `COMMAND_TIMEOUT`                             |

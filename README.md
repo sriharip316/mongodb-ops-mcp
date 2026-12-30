@@ -11,14 +11,14 @@ error codes and guardrails. This page is the operating manual.
 
 ## The tools
 
-| Tool                                                     | Reads                                                      | Served by                     |
-| -------------------------------------------------------- | ---------------------------------------------------------- | ----------------------------- |
-| `resolve_server_topology`                                | the CMDB record and `hello`                                | every node, arbiters included |
-| `get_server_status`, `get_server_logs`, `get_current_op` | `serverStatus` groups, `getLog`, `$currentOp`              | mongod, config server, mongos |
-| `get_replset_status`, `get_replset_config`               | `replSetGetStatus`, `replSetGetConfig`                     | replica-set members           |
-| `get_sharding_overview`, `get_collection_chunk_distribution` | `balancerStatus` and the sharding `config` collections | mongos                        |
-| `get_db_stats`, `get_coll_stats`, `get_index_stats`, `explain_query` | `dbStats`, `$collStats`, `$indexStats`, `explain` | the deployment's route        |
-| `list_databases`, `list_collections`                               | `listDatabases`, `listCollections`                | the deployment's route        |
+| Tool                                                                 | Reads                                                  | Served by                     |
+| -------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------- |
+| `resolve_server_topology`                                            | the CMDB record and `hello`                            | every node, arbiters included |
+| `get_server_status`, `get_server_logs`, `get_current_op`             | `serverStatus` groups, `getLog`, `$currentOp`          | mongod, config server, mongos |
+| `get_replset_status`, `get_replset_config`                           | `replSetGetStatus`, `replSetGetConfig`                 | replica-set members           |
+| `get_sharding_overview`, `get_collection_chunk_distribution`         | `balancerStatus` and the sharding `config` collections | mongos                        |
+| `get_db_stats`, `get_coll_stats`, `get_index_stats`, `explain_query` | `dbStats`, `$collStats`, `$indexStats`, `explain`      | the deployment's route        |
+| `list_databases`, `list_collections`                                 | `listDatabases`, `listCollections`                     | the deployment's route        |
 
 The tools of the first three rows are node-scoped: they ask the exact node
 named. The deployment's route, for the last two rows, is the cluster's mongos for
@@ -49,7 +49,11 @@ and the message says which node would serve it.
     "duration_ms": 9,
     "truncated": false
   },
-  "data": { "set": "rs0", "primary": "mongo-b.corp.local:27017", "members": [] },
+  "data": {
+    "set": "rs0",
+    "primary": "mongo-b.corp.local:27017",
+    "members": []
+  },
   "warnings": []
 }
 ```
@@ -58,22 +62,22 @@ A failure has `status` `error` (or `blocked` for a policy refusal), no
 `data`, and an `error` object. The same envelope is the result's
 `structuredContent` and its text content.
 
-| Code                    | Meaning                                                        | `retryable` |
-| ----------------------- | -------------------------------------------------------------- | ----------- |
-| `INVALID_ARGUMENT`      | input failed validation; no MongoDB call was made               | no          |
-| `SERVER_NOT_FOUND`      | no active row for that host and port                           | no          |
-| `TOOL_NOT_APPLICABLE`   | the node type cannot serve the tool                            | no          |
-| `CMDB_UNAVAILABLE`      | MariaDB unreachable and nothing cached                         | **yes**     |
-| `CMDB_DATA_ERROR`       | the record is inconsistent, or its URI breaks the contract     | no          |
-| `CONNECTION_TIMEOUT`    | the node did not answer within 3 s (refused, DNS, no route)    | **yes**     |
-| `AUTH_FAILED`           | the service account's password is wrong or was rotated         | no          |
-| `AUTH_FORBIDDEN`        | the service account lacks the privilege                        | no          |
-| `COMMAND_TIMEOUT`       | the operation hit its deadline, or an explain did not finish   | no          |
-| `GUARDRAIL_BLOCKED`     | server policy refused the call                                 | no          |
-| `SERVER_BUSY`           | the in-flight limit is reached                                 | **yes**     |
-| `UNSUPPORTED_VERSION`   | the node is older than 7.0                                     | no          |
-| `MONGODB_ERROR`         | the command failed for another reason (code in `error.detail`) | no          |
-| `INTERNAL_ERROR`        | a fault in this server; quote the `invocation_id`              | no          |
+| Code                  | Meaning                                                        | `retryable` |
+| --------------------- | -------------------------------------------------------------- | ----------- |
+| `INVALID_ARGUMENT`    | input failed validation; no MongoDB call was made              | no          |
+| `SERVER_NOT_FOUND`    | no active row for that host and port                           | no          |
+| `TOOL_NOT_APPLICABLE` | the node type cannot serve the tool                            | no          |
+| `CMDB_UNAVAILABLE`    | MariaDB unreachable and nothing cached                         | **yes**     |
+| `CMDB_DATA_ERROR`     | the record is inconsistent, or its URI breaks the contract     | no          |
+| `CONNECTION_TIMEOUT`  | the node did not answer within 3 s, or the connection dropped  | **yes**     |
+| `AUTH_FAILED`         | the service account's password is wrong or was rotated         | no          |
+| `AUTH_FORBIDDEN`      | the service account lacks the privilege                        | no          |
+| `COMMAND_TIMEOUT`     | the operation hit its deadline, or an explain did not finish   | no          |
+| `GUARDRAIL_BLOCKED`   | server policy refused the call                                 | no          |
+| `SERVER_BUSY`         | the in-flight limit is reached                                 | **yes**     |
+| `UNSUPPORTED_VERSION` | the node is older than 7.0                                     | no          |
+| `MONGODB_ERROR`       | the command failed for another reason (code in `error.detail`) | no          |
+| `INTERNAL_ERROR`      | a fault in this server; quote the `invocation_id`              | no          |
 
 A response is capped at 32 KB (`MAX_PAYLOAD_BYTES`). Over the cap,
 `raw_explain` and then `chunk_ranges` are dropped, the longest arrays are
@@ -126,21 +130,21 @@ Every setting is an environment variable, read once at startup. A missing or
 contradictory setting stops the server with one error that names every
 problem and never a secret's value.
 
-| Variable                                                                                                   | Default                                                   |
-| ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `LISTEN_ADDR`, `MCP_TRANSPORT`, `MCP_JSON_RESPONSE`, `MCP_MAX_REQUEST_BYTES`, `MCP_SESSION_TIMEOUT`         | `127.0.0.1:8080`, `http`, `true`, `65536`, `15m`           |
-| `TRUST_PROXY`, `MCP_ALLOWED_HOSTS`, `MCP_CALLER_HEADER`                                                     | `false`, unset, `X-Forwarded-User`                        |
-| `CMDB_DSN`, `CMDB_CACHE_TTL_SECONDS`, `CLIENT_POOL_MAX`                                                    | —, `300`, `50`                                            |
-| `CMDB_TLS_CA_FILE`, `CMDB_TLS_CERT_FILE`, `CMDB_TLS_KEY_FILE`                                                | — (no TLS unless in `CMDB_DSN`), — (no client cert), —    |
+| Variable                                                                                                | Default                                                       |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `LISTEN_ADDR`, `MCP_TRANSPORT`, `MCP_JSON_RESPONSE`, `MCP_MAX_REQUEST_BYTES`, `MCP_SESSION_TIMEOUT`     | `127.0.0.1:8080`, `http`, `true`, `65536`, `15m`              |
+| `TRUST_PROXY`, `MCP_ALLOWED_HOSTS`, `MCP_CALLER_HEADER`                                                 | `false`, unset, `X-Forwarded-User`                            |
+| `CMDB_DSN`, `CMDB_CACHE_TTL_SECONDS`, `CLIENT_POOL_MAX`                                                 | —, `300`, `50`                                                |
+| `CMDB_TLS_CA_FILE`, `CMDB_TLS_CERT_FILE`, `CMDB_TLS_KEY_FILE`                                           | — (no TLS unless in `CMDB_DSN`), — (no client cert), —        |
 | `MONGO_USERNAME`, `MONGO_PASSWORD` / `MONGO_PASSWORD_FILE`, `MONGO_AUTH_SOURCE`, `MONGO_AUTH_MECHANISM` | —, —, `admin` (`$external` for `MONGODB-X509`), unset (SCRAM) |
-| `MONGO_TLS_CA_FILE`, `MONGO_TLS_CERT_KEY_FILE`                                                               | — (no TLS), — (no client cert)                            |
-| `MONGO_PASSWORD_PROD`, `MONGO_PASSWORD_STAGING`, `MONGO_PASSWORD_DEV`                                      | unset (use `MONGO_PASSWORD`)                              |
-| `MAX_TIME_MS_CEILING`, `OP_OVERHEAD_MS`, `MAX_PAYLOAD_BYTES`                                               | `10000`, `2000`, `32768`                                  |
-| `MAX_LOG_TAIL_LINES`, `MAX_LOG_ATTR_CHARS`, `MAX_CHUNK_RANGES`, `MAX_CURRENT_OP_LIMIT`                      | `200`, `300`, `200`, `100`                                |
-| `MAX_RAW_EXPLAIN_BYTES`, `MAX_PIPELINE_STAGES`, `MAX_PIPELINE_BYTES`                                       | `8192`, `50`, `16384`                                     |
-| `EXPLAIN_MAX_TIME_MS`, `EXPLAIN_PROD_MAX_TIME_MS`                                                          | `5000`, `2000`                                            |
-| `MAX_INFLIGHT_GLOBAL`, `MAX_INFLIGHT_PER_DEPLOYMENT`                                                       | `8`, `2`                                                  |
-| `AUDIT_QUEUE_SIZE`, `AUDIT_TIMEOUT_MS`                                                                     | `1024`, `2000`                                            |
+| `MONGO_TLS_CA_FILE`, `MONGO_TLS_CERT_KEY_FILE`                                                          | — (no TLS), — (no client cert)                                |
+| `MONGO_PASSWORD_PROD`, `MONGO_PASSWORD_STAGING`, `MONGO_PASSWORD_DEV`                                   | unset (use `MONGO_PASSWORD`)                                  |
+| `MAX_TIME_MS_CEILING`, `OP_OVERHEAD_MS`, `MAX_PAYLOAD_BYTES`                                            | `10000`, `2000`, `32768`                                      |
+| `MAX_LOG_TAIL_LINES`, `MAX_LOG_ATTR_CHARS`, `MAX_CHUNK_RANGES`, `MAX_CURRENT_OP_LIMIT`                  | `200`, `300`, `200`, `100`                                    |
+| `MAX_RAW_EXPLAIN_BYTES`, `MAX_PIPELINE_STAGES`, `MAX_PIPELINE_BYTES`                                    | `8192`, `50`, `16384`                                         |
+| `EXPLAIN_MAX_TIME_MS`, `EXPLAIN_PROD_MAX_TIME_MS`                                                       | `5000`, `2000`                                                |
+| `MAX_INFLIGHT_GLOBAL`, `MAX_INFLIGHT_PER_DEPLOYMENT`                                                    | `8`, `2`                                                      |
+| `AUDIT_QUEUE_SIZE`, `AUDIT_TIMEOUT_MS`                                                                  | `1024`, `2000`                                                |
 
 `AUDIT_RETENTION_DAYS` is not read by this server: purging old audit rows is
 a job for a DBA account, as `mcp_ops` cannot delete them.
@@ -154,12 +158,12 @@ combining `CMDB_TLS_*` files with `tls=false` is refused at startup.
 
 ## Endpoints
 
-| Endpoint    | Answers                                                                 |
-| ----------- | ----------------------------------------------------------------------- |
-| `POST /`    | MCP over Streamable HTTP, with stateful sessions                        |
-| `GET /healthz`   | `200` while the process runs                                                                  |
-| `GET /readyz`    | `200` once the CMDB answered and a MongoDB client exists; else `503` with the reasons         |
-| `GET /metrics`   | Prometheus text format: tool calls, duration and response bytes by `tool_name`/`error_code`, CMDB cache outcomes, client pool size, in-flight calls, audit queue |
+| Endpoint       | Answers                                                                                                                                                          |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /`       | MCP over Streamable HTTP, with stateful sessions                                                                                                                 |
+| `GET /healthz` | `200` while the process runs                                                                                                                                     |
+| `GET /readyz`  | `200` once the CMDB answered and a MongoDB client exists; else `503` with the reasons                                                                            |
+| `GET /metrics` | Prometheus text format: tool calls, duration and response bytes by `tool_name`/`error_code`, CMDB cache outcomes, client pool size, in-flight calls, audit queue |
 
 Structured logs go to stderr as JSON. A tool call is one line with
 `invocation_id`, `tool_name`, `status`, `error_code`, `duration_ms`,

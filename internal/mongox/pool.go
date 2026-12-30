@@ -18,10 +18,11 @@ import (
 const disconnectTimeout = 5 * time.Second
 
 // Key identifies one pooled client (SPEC.md §3): the resolved URI, the
-// generation of the credentials it was built with, and whether it is a
-// direct connection.
+// env_tier whose credential it was built with, the credential generation,
+// and whether it is a direct connection.
 type Key struct {
 	URI           string
+	EnvTier       string
 	CredentialGen uint64
 	Direct        bool
 }

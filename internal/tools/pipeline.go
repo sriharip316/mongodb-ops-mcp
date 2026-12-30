@@ -151,6 +151,7 @@ func (d *Deps) run(ctx context.Context, _ *mcp.CallToolRequest, serverName strin
 	if err != nil {
 		return fail(err)
 	}
+	key.EnvTier = rec.EnvTier
 	key.CredentialGen = gen
 	// A rotated password invalidates every client built before it.
 	if pool, ok := d.Pool.(generationKeeper); ok {
@@ -213,17 +214,20 @@ func deploymentRoute(rec *cmdb.Record) (uri string, shape mongox.URIShape, rsNam
 
 // OnRecordChange disconnects the clients a changed CMDB record implied: the
 // ones to the node's old direct_uri, and the ones to the deployment route
-// the old record used, when either changed. It is the resolver's OnChange.
+// the old record used, when either changed or when env_tier did (a client
+// authenticates with the password of the tier it was built for). It is the
+// resolver's OnChange.
 func (d *Deps) OnRecordChange(old, fresh *cmdb.Record) {
 	if old == nil {
 		return
 	}
+	tierChanged := fresh != nil && old.EnvTier != fresh.EnvTier
 	stale := map[string]bool{}
-	if fresh == nil || old.DirectURI != fresh.DirectURI {
+	if fresh == nil || tierChanged || old.DirectURI != fresh.DirectURI {
 		stale[old.DirectURI] = true
 	}
 	oldRoute := routeURI(old)
-	if fresh == nil || oldRoute != routeURI(fresh) {
+	if fresh == nil || tierChanged || oldRoute != routeURI(fresh) {
 		stale[oldRoute] = true
 	}
 	if len(stale) > 0 {

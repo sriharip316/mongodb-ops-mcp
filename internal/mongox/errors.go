@@ -37,6 +37,9 @@ const notSupportedThroughMongos = "not supported through mongos"
 //     DNS failures and unroutable addresses all return topology.ServerSelectionError,
 //     which also satisfies errors.Is(err, context.DeadlineExceeded); checked
 //     the other way round, a crashed node would be reported as a timeout.
+//   - A connection that failed or dropped comes after the deadline: a
+//     command that ran out of time waiting on the socket carries the same
+//     NetworkError label, and that is a timeout.
 func MapError(err error) *envelope.Error {
 	if err == nil {
 		return nil
@@ -79,6 +82,9 @@ func MapError(err error) *envelope.Error {
 	if errors.Is(err, mongo.ErrClientDisconnected) {
 		return envelope.Wrap(err, envelope.MongodbError,
 			"client was disconnected because its CMDB record or credentials changed; retry")
+	}
+	if mongo.IsNetworkError(err) {
+		return envelope.Wrap(err, envelope.ConnectionTimeout, "connection to the target MongoDB failed before the server answered")
 	}
 	if errors.As(err, &ce) {
 		// Any other command error: the code and message are kept in the
