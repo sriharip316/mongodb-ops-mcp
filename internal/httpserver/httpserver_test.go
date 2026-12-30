@@ -99,10 +99,10 @@ func TestHostAllowList(t *testing.T) {
 		listener func(*http.Request) *http.Request
 		want     int
 	}{
-		// Without a list the SDK's own switch is left alone: the guard is
-		// not installed and every request reaches the handler.
-		{"no list: the SDK decides", nil, "mcp.corp.example", loopback, http.StatusTeapot},
+		// Without a list, loopback Hosts pass and other Hosts are rejected on a loopback listener.
+		{"no list: unlisted Host on a loopback listener", nil, "mcp.corp.example", loopback, http.StatusForbidden},
 		{"no list: loopback Host", nil, "127.0.0.1:8080", loopback, http.StatusTeapot},
+		{"no list: unlisted Host from a private listener", nil, "mcp.corp.example", private, http.StatusTeapot},
 
 		{"listed Host, any case", []string{"mcp.corp.example"}, "MCP.Corp.Example", loopback, http.StatusTeapot},
 		{"listed Host with a port", []string{"mcp.corp.example"}, "mcp.corp.example:8443", loopback, http.StatusTeapot},
@@ -133,23 +133,43 @@ func TestHostAllowList(t *testing.T) {
 	}
 }
 
-// TestHostAllowListCoversEveryMCPPath: a probe endpoint is not behind the
-// guard, and nothing under the MCP endpoint is outside it.
-func TestHostAllowListCoversEveryMCPPath(t *testing.T) {
-	h := New(Options{MCP: mcpStub(), AllowedHosts: []string{"mcp.corp.example"}})
-	host := func(r *http.Request) *http.Request {
+// TestHostAllowListCoversEveryPath verifies that the Host check covers the
+// operational endpoints as well as every MCP path, with or without an
+// allow-list.
+func TestHostAllowListCoversEveryPath(t *testing.T) {
+	rebind := func(r *http.Request) *http.Request {
 		r.Host = "rebind.evil.example"
 		return loopback(r)
 	}
-	for _, path := range []string{"/", "/mcp", "/some/other/path"} {
-		if rec := get(h, path, host); rec.Code != http.StatusForbidden {
-			t.Errorf("%s = %d, want 403", path, rec.Code)
+	metrics := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("mongodb_ops_mcp_build_info 1\n"))
+	})
+	ready := func() (bool, []string) { return false, []string{"x"} }
+	for _, allowed := range [][]string{nil, {"mcp.corp.example"}} {
+		h := New(Options{MCP: mcpStub(), Metrics: metrics, AllowedHosts: allowed, Ready: ready})
+		for _, path := range []string{"/", "/mcp", "/some/other/path", "/healthz", "/readyz", "/metrics"} {
+			if rec := get(h, path, rebind); rec.Code != http.StatusForbidden {
+				t.Errorf("allowed=%v %s = %d, want 403", allowed, path, rec.Code)
+			}
 		}
-	}
-	for path, want := range map[string]int{"/healthz": http.StatusOK, "/readyz": http.StatusServiceUnavailable} {
-		h := New(Options{MCP: mcpStub(), AllowedHosts: []string{"mcp.corp.example"}, Ready: func() (bool, []string) { return false, []string{"x"} }})
-		if rec := get(h, path, host); rec.Code != want {
-			t.Errorf("%s = %d, want %d: the probes answer whatever Host a checker sends", path, rec.Code, want)
+		local := func(r *http.Request) *http.Request {
+			r.Host = "127.0.0.1:8080"
+			return loopback(r)
+		}
+		for path, want := range map[string]int{
+			"/healthz": http.StatusOK,
+			"/readyz":  http.StatusServiceUnavailable,
+			"/metrics": http.StatusOK,
+		} {
+			if rec := get(h, path, local); rec.Code != want {
+				t.Errorf("allowed=%v loopback %s = %d, want %d", allowed, path, rec.Code, want)
+			}
+			if rec := get(h, path, func(r *http.Request) *http.Request {
+				r.Host = "rebind.evil.example"
+				return private(r)
+			}); rec.Code != want {
+				t.Errorf("allowed=%v private %s = %d, want %d", allowed, path, rec.Code, want)
+			}
 		}
 	}
 }

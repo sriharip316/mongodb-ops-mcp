@@ -19,8 +19,8 @@ type Options struct {
 	Metrics http.Handler
 	// AllowedHosts holds the Host header values that MCP_ALLOWED_HOSTS
 	// names, in lower case. A port, on an entry or on a request, is
-	// ignored. Empty leaves the SDK's own DNS-rebinding protection
-	// untouched.
+	// ignored. When empty, only loopback Hosts pass on a loopback
+	// listener.
 	AllowedHosts []string
 	// Ready reports whether the server can serve a tool call, and why not.
 	Ready func() (bool, []string)
@@ -48,8 +48,8 @@ func New(o Options) http.Handler {
 	if o.Metrics != nil {
 		mux.Handle("/metrics", getOnly(o.Metrics.ServeHTTP))
 	}
-	mux.Handle("/", allowHosts(o.AllowedHosts, o.MCP))
-	return mux
+	mux.Handle("/", o.MCP)
+	return allowHosts(o.AllowedHosts, mux)
 }
 
 // Server returns the http.Server to listen with. A client must send its
@@ -87,20 +87,18 @@ func text(w http.ResponseWriter, status int, body string) {
 	fmt.Fprintln(w, body)
 }
 
-// allowHosts wraps the MCP handler in the SDK's DNS-rebinding rule with an
-// allow-list in front of it.
+// allowHosts wraps h in the SDK's DNS-rebinding rule with an allow-list in
+// front of it.
 //
 // The SDK rejects a request served by a loopback listener whose Host header
 // names anything but a loopback address: a page in a browser could
-// otherwise reach the server through a name that resolves to 127.0.0.1. The
-// SDK's check is one switch, so a gateway that proxies from the same host
-// with a public Host header has to turn it off altogether. With
-// MCP_ALLOWED_HOSTS set it is turned off and applied here instead, where
-// the listed Hosts pass.
+// otherwise reach the server through a name that resolves to 127.0.0.1. It
+// only wraps the MCP endpoint, so we enforce the same rule across the whole
+// mux — covering /healthz, /readyz and /metrics as well. With
+// MCP_ALLOWED_HOSTS set, the SDK's switch is turned off so listed Hosts
+// pass; without it, the SDK's check stays on for / and this keeps the rule
+// on every path.
 func allowHosts(allowed []string, next http.Handler) http.Handler {
-	if len(allowed) == 0 {
-		return next
-	}
 	list := make(map[string]bool, len(allowed))
 	for _, host := range allowed {
 		// The port is dropped from an entry exactly as from a request: a
@@ -119,8 +117,7 @@ func allowHosts(allowed []string, next http.Handler) http.Handler {
 	})
 }
 
-// hostAllowed reports whether a request's Host header may reach the MCP
-// endpoint. A loopback Host always may. Any other Host must be listed when
+// hostAllowed reports whether a request's Host header may reach the server. A loopback Host always may. Any other Host must be listed when
 // the connection was served by a loopback listener; from a listener on a
 // private address the rule does not apply, exactly as in the SDK.
 func hostAllowed(r *http.Request, allowed map[string]bool) bool {
